@@ -194,16 +194,25 @@ impl Provider {
             ProviderPolicy::Generic => {}
         }
 
+        let display_name = claims
+            .name()
+            .and_then(|name| name.get(None))
+            .map(|name| name.as_str().trim())
+            .filter(|name| {
+                !name.is_empty() && name.chars().take(101).count() <= 100 && !name.chars().any(char::is_control)
+            })
+            .map(str::to_owned);
         let username_hint = claims
             .preferred_username()
             .map(|value| value.as_str().to_string())
             .or_else(|| claims.email().map(|value| value.as_str().to_string()))
-            .or_else(|| claims.name().and_then(|name| name.get(None)).map(|value| value.as_str().to_string()));
+            .or_else(|| display_name.clone());
         let (groups, groups_overage) = claims.additional_claims().group_values(&self.group_claim_name);
         Ok(ExternalIdentity {
             provider_key: self.provider_key.clone(),
             subject: claims.subject().as_str().to_string(),
             username_hint,
+            display_name,
             groups,
             groups_overage,
         })

@@ -53,6 +53,7 @@ export const Tags = ({
 			itemToStringLabel={(item) => item.label}
 			itemToStringValue={(item) => item.value}
 			isItemEqualToValue={(item, value) => item.value === value.value}
+			autoHighlight
 			multiple
 		>
 			<SettingsField

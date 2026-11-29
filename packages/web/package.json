@@ -25,7 +25,7 @@
 		"d3-transition": "^3.0.2",
 		"d3-zoom": "^3.0.1",
 		"date-fns": "^4.4.0",
-		"lucide-react": "1.80.0",
+		"lucide-react": "1.84.0",
 		"react": "19.3.1",
 		"react-dom": "19.3.1",
 		"topojson-client": "^3.1.0"

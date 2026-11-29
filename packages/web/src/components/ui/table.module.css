@@ -8,25 +8,12 @@
 
 .container {
   margin-top: 0.5rem;
-  animation: tableLoad 0.3s ease;
   overflow-x: auto;
-  border: 1px solid var(--border-surface);
-  border-radius: var(--radius);
-}
-
-@keyframes tableLoad {
-  from {
-    opacity: 0;
-  }
 }
 
 .table {
   width: 100%;
-  background: var(--surface-inset);
-  border-collapse: separate;
-  border-spacing: 0;
-  border-radius: var(--radius);
-  overflow: hidden;
+  border-collapse: collapse;
   margin-bottom: 0;
   font-size: var(--font-size-md);
 
@@ -41,10 +28,6 @@
   th:last-child,
   td:last-child {
     text-align: right;
-  }
-
-  tbody tr:last-child td {
-    border-bottom: 0;
   }
 
   th {

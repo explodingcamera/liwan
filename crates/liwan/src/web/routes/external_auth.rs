@@ -14,7 +14,7 @@ use axum_extra::extract::{
     cookie::{Cookie, SameSite},
 };
 use bottlecap_tower::Quota;
-use http::StatusCode;
+use http::{HeaderMap, StatusCode};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -24,7 +24,7 @@ use crate::{
     web::{
         RouterState,
         session::{Admin, issue_session},
-        webext::{ApiResult, AxumErrExt, client_ip_limiter, http_bail},
+        webext::{ApiResult, AxumErrExt, ClientIp, GeoLocationHeaders, client_ip_limiter, http_bail},
     },
 };
 
@@ -238,6 +238,9 @@ async fn start(
 async fn callback(
     app: State<RouterState>,
     cookies: CookieJar,
+    ip: ClientIp,
+    geo_headers: GeoLocationHeaders,
+    headers: HeaderMap,
     Query(query): Query<CallbackQuery>,
 ) -> UseApi<Response, ()> {
     let error_path = app.config.path(CALLBACK_ERROR_PATH);
@@ -266,7 +269,7 @@ async fn callback(
     };
 
     let response = match app.external_auth.finish(&cookie_state, code).await {
-        Ok(login) => match issue_session(&app, cookies.clone(), &login.username).await {
+        Ok(login) => match issue_session(&app, cookies.clone(), &login.username, ip, geo_headers, &headers).await {
             Ok(cookies) => (cookies, Redirect::to(&login.return_to)).into_response(),
             Err(error) => {
                 tracing::error!(%error, "failed to create external authentication session");

@@ -1,12 +1,15 @@
 use aide::OperationInput;
 use axum::{
-    http::{StatusCode, request::Parts},
+    http::{HeaderMap, StatusCode, header::USER_AGENT, request::Parts},
     response::{IntoResponse, Response},
 };
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use jiff::Timestamp;
 
-use crate::web::RouterState;
+use crate::web::{
+    RouterState,
+    webext::{ClientIp, GeoLocationHeaders},
+};
 use crate::{
     app::{
         Liwan,
@@ -15,11 +18,11 @@ use crate::{
     utils::hash::session_token,
 };
 
-pub static PUBLIC_COOKIE_NAME: &str = "liwan-username";
+pub(crate) const PROFILE_COOKIE_NAME: &str = "liwan-profile";
 pub static SESSION_COOKIE_NAME: &str = "liwan-session";
 
 fn public_cookie(app: &Liwan) -> Cookie<'static> {
-    let mut public_cookie = Cookie::new(PUBLIC_COOKIE_NAME, "");
+    let mut public_cookie = Cookie::new(PROFILE_COOKIE_NAME, "");
     public_cookie.set_max_age(Some(app.config.session_duration().try_into().unwrap()));
     public_cookie.set_http_only(false);
     let path = app.config.base_path();
@@ -27,6 +30,15 @@ fn public_cookie(app: &Liwan) -> Cookie<'static> {
     public_cookie.set_same_site(SameSite::Strict);
     public_cookie.set_secure(app.config.secure());
     public_cookie
+}
+
+/// Build the browser-readable profile hint.
+/// Never use the profile contents for authentication.
+pub(crate) fn profile_cookie(app: &Liwan, username: &str, display_name: &str) -> Cookie<'static> {
+    let profile = serde_json::json!({ "username": username, "displayName": display_name }).to_string();
+    let mut cookie = public_cookie(app);
+    cookie.set_value(profile);
+    cookie
 }
 
 fn session_cookie(app: &Liwan) -> Cookie<'static> {
@@ -42,26 +54,48 @@ fn session_cookie(app: &Liwan) -> Cookie<'static> {
 pub(crate) fn clear_session(app: &Liwan) -> CookieJar {
     let mut session_cookie = session_cookie(app);
     session_cookie.make_removal();
-    let mut public_cookie = public_cookie(app);
-    public_cookie.make_removal();
-    CookieJar::new().add(session_cookie).add(public_cookie)
+    let mut profile = public_cookie(app);
+    profile.make_removal();
+    CookieJar::new().add(session_cookie).add(profile)
 }
 
 /// Creates a Liwan session and adds its browser cookies.
-pub(crate) async fn issue_session(app: &Liwan, cookies: CookieJar, username: &str) -> anyhow::Result<CookieJar> {
+pub(crate) async fn issue_session(
+    app: &Liwan,
+    cookies: CookieJar,
+    username: &str,
+    ClientIp(ip): ClientIp,
+    geo_headers: GeoLocationHeaders,
+    headers: &HeaderMap,
+) -> anyhow::Result<CookieJar> {
     let session_id = session_token();
     let sessions = app.sessions.clone();
+    let users = app.users.clone();
     let id = session_id.clone();
-    let name = username.to_string();
+    let username = username.to_lowercase();
+    let name = username.clone();
     let expires_at = Timestamp::now() + app.config.session_duration();
-    tokio::task::spawn_blocking(move || sessions.create(&id, &name, expires_at)).await??;
+    let location = ip.and_then(|ip| app.geoip.lookup(&ip).ok()).unwrap_or_default();
+    let country = location.country_code.or(geo_headers.country);
+    let city = location.city.or(geo_headers.city);
+    let device = headers.get(USER_AGENT).and_then(|header| header.to_str().ok()).and_then(|header| {
+        let agent = crate::utils::useragent::parse(header);
+        match (agent.ua_family.filter(|name| name != "Other"), agent.os_family.filter(|name| name != "Unknown")) {
+            (Some(browser), Some(os)) => Some(format!("{browser} on {os}")),
+            (browser, os) => browser.or(os),
+        }
+    });
+    let display_name = tokio::task::spawn_blocking(move || {
+        let (display_name, _) = users.account_details(&name)?;
+        sessions.create(&id, &name, expires_at, country.as_deref(), city.as_deref(), device.as_deref())?;
+        anyhow::Ok(display_name)
+    })
+    .await??;
 
-    let mut public_cookie = public_cookie(app);
     let mut session_cookie = session_cookie(app);
-    public_cookie.set_value(username.to_string());
     session_cookie.set_value(session_id);
 
-    Ok(cookies.add(public_cookie).add(session_cookie))
+    Ok(cookies.add(profile_cookie(app, &username, &display_name)).add(session_cookie))
 }
 
 #[derive(Debug, Clone)]
@@ -91,28 +125,14 @@ impl axum::extract::FromRequestParts<RouterState> for MaybeSessionId {
     async fn from_request_parts(parts: &mut Parts, state: &RouterState) -> Result<Self, Self::Rejection> {
         let jar = CookieJar::from_headers(&parts.headers);
         let session_cookie = jar.get(SESSION_COOKIE_NAME);
-        let username_cookie = jar.get(PUBLIC_COOKIE_NAME);
+        let has_profile = jar.get(PROFILE_COOKIE_NAME).is_some();
 
-        // log out if the cookies are in an inconsistent state (one is present but not the other)
-        if let Some(username_cookie) = username_cookie
-            && session_cookie.is_none()
-        {
-            let username = username_cookie.value();
-            tracing::info!(username, "user has username cookie but no session cookie, logging out");
+        // Clear a stale profile hint if the private session cookie is missing.
+        if has_profile && session_cookie.is_none() {
             return Err(logout_response(&state.app));
         }
 
-        if let Some(session_cookie) = session_cookie
-            && username_cookie.is_none()
-        {
-            let session_id = session_cookie.value().to_string();
-            let sessions = state.sessions.clone();
-            tracing::info!("user has session cookie but no username cookie, logging out");
-            let _ = tokio::task::spawn_blocking(move || sessions.delete(&session_id)).await;
-            return Err(logout_response(&state.app));
-        }
-
-        Ok(MaybeSessionId(jar.get(SESSION_COOKIE_NAME).map(|c| c.value().to_string())))
+        Ok(MaybeSessionId(session_cookie.map(|c| c.value().to_string())))
     }
 }
 

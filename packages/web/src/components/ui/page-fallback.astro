@@ -1,0 +1,13 @@
+---
+import { LoadingSpinner } from "./loading";
+---
+
+<div data-page-fallback>
+  <slot><LoadingSpinner /></slot>
+</div>
+
+<style>
+  div {
+    display: contents;
+  }
+</style>

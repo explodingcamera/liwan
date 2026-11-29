@@ -6,19 +6,19 @@ All notable changes to this project will be documented in this file.
 The format is roughly based on the output of `git-cliff` and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Types of changes
-  - `⚠️ Breaking Changes`
-  - `🚀 Features`
-  - `🐛 Bug Fixes`
-  - `📚 Documentation`
-  - `⚡ Performance`
-  - `🛡️ Security`
+  - `Breaking Changes`
+  - `Features`
+  - `Bug Fixes`
+  - `Documentation`
+  - `Performance`
+  - `Security`
 
 Since this is not a library, this changelog focuses on the changes that are relevant to the end-users. For a detailed list of changes, see the commit history, which adheres to [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). New releases are created automatically when a new tag is pushed (Commit message: chore(release): vX.X.X).
 -->
 
 ## [Unreleased]
 
-### ⚠️ Breaking Changes
+### Breaking Changes
 
 - `session_duration` (`LIWAN_SESSION_DURATION`) no longer accepts months or years. Use a fixed duration such as `30d` instead.
 
@@ -58,7 +58,7 @@ Since this is not a library, this changelog focuses on the changes that are rele
 
 ## [v1.8.0] - 2026-10-17
 
-### ⚠️ Breaking Changes
+### Breaking Changes
 
 - Direct per-user project assignments no longer grant access. Reassign users to teams to restore private-project access.
 - The tracker npm package is moving from `liwan-tracker` to `@liwan.dev/tracker`. Update package dependencies and imports. The old package remains available but will not receive new releases.
@@ -84,7 +84,7 @@ Since this is not a library, this changelog focuses on the changes that are rele
 
 ## [v1.7.0] - 2026-09-13
 
-### ⚠️ Breaking Changes
+### Breaking Changes
 
 Client IP detection now defaults to `X-Forwarded-For` from IPv4 and IPv6 loopback proxies only. Use `trusted_headers` (`LIWAN_TRUSTED_HEADERS`) to configure different headers and `trusted_proxies` (`LIWAN_TRUSTED_PROXIES`) to configure other proxy addresses or networks.
 
@@ -168,7 +168,8 @@ Without this configuration, forwarded client addresses from these proxies are ig
 - Some small UI improvements and optimizations
 - Container image is now based on `distroless`
 
-**⚠️ The container now runs as a non-root user (UID 1000)!**  
+**The container now runs as a non-root user (UID 1000).**
+
 If you map a folder to `/data` and encounter permission issues, ensure it’s owned by UID `1000` (e.g. `chown 1000:1000 ./data`) or has appropriate permissions (e.g. `chmod 777 ./data`). You can also override the UID used by Liwan when starting the container by setting the `--user` flag (e.g. `docker run --user 0 ...` to keep the old behavior).
 
 ## [v1.3.0] - 2025-10-12
@@ -225,13 +226,13 @@ If you map a folder to `/data` and encounter permission issues, ensure it’s ow
 
 ## [v0.1.1] - 2024-09-24
 
-### ⚡ Performance
+### Performance
 
 - **Database indexes**: Removed unnecessary indexes to improve performance and reduce disk usage ([`6191a72`](https://github.com/explodingcamera/liwan/commit/6191a72f08e8659237bc6c22139bde94432f66bb))
 
 ## [v0.1.0] - 2024-09-18
 
-This is the first full release of the Liwan! 🎉
+This is the first full release of Liwan.
 All essential features for web analytics are now available, including:
 
 - Live tracking of page views

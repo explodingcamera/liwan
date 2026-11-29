@@ -80,12 +80,13 @@ const EntityId = ({ id }: { id: string }) => (
 );
 
 export const EntitiesTable = () => {
-	const { entities, isLoading, authError } = useEntities();
+	const { entities, isLoading, authError, isLoadingError } = useEntities();
 	const { role } = useMe();
 
 	if (authError) {
 		return "You don't have permission to view this page.";
 	}
+	if (isLoadingError) return <p>Could not load entities.</p>;
 
 	const columns: Column<(typeof entities)[number]>[] = [
 		{
@@ -134,14 +135,8 @@ export const EntitiesTable = () => {
 };
 
 export const EntitySettingsPage = ({ entityId }: { entityId: string }) => {
-	const [resolvedEntityId, setResolvedEntityId] = useState<string>();
-
-	useEffect(() => {
-		setResolvedEntityId(getSettingsPathId("/settings/entities/") || entityId);
-	}, [entityId]);
-
-	if (!resolvedEntityId) return <LoadingSpinner />;
-	return <EntitySettingsContent entityId={resolvedEntityId} />;
+	const id = getSettingsPathId("/settings/entities/") || entityId;
+	return <EntitySettingsContent key={id} entityId={id} />;
 };
 
 const EntitySettingsContent = ({ entityId }: { entityId: string }) => {
@@ -229,11 +224,7 @@ const EntitySettingsContent = ({ entityId }: { entityId: string }) => {
 			/>
 			<SettingsTabs value={tab} onValueChange={setTab} tabs={entityTabs}>
 				<SettingsPanel value="general" className={styles.detailPanel}>
-					<SettingsField
-						label="Entity name *"
-						description="Identifies this entity in the dashboard."
-						name="displayName"
-					>
+					<SettingsField label="Entity name*" description="Identifies this entity in the dashboard." name="displayName">
 						<input
 							required
 							name="displayName"

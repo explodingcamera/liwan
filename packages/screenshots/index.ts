@@ -14,6 +14,7 @@ const fullPageStyles = `
 `;
 const cornerRadius = 28;
 const viewport = { width: 1100, height: 1360 };
+const imageDirectory = join(__dirname, "../../data/images");
 
 async function addRoundedCorners(imagePath: string, radius: number) {
 	const dimensions = (await $`magick identify -format %w,%h ${imagePath}`.text()).trim();
@@ -37,15 +38,25 @@ async function addRoundedCorners(imagePath: string, radius: number) {
 
 const executablePath = Bun.which("google-chrome") ?? Bun.which("google-chrome-stable");
 if (!executablePath) throw new Error("google-chrome or google-chrome-stable not found on PATH");
-const browser = await puppeteer.launch({ executablePath });
-for (const [name, darkMode, fullPage] of [
-	["liwan-desktop.png", false, false],
-	["liwan-desktop-dark.png", true, false],
-	["liwan-desktop-full.png", false, true],
-	["liwan-desktop-full-dark.png", true, true],
-] as const) {
+await using browser = await puppeteer.launch({ executablePath });
+const captures = [
+	["liwan-desktop.png", false, "compact"],
+	["liwan-desktop-dark.png", true, "compact"],
+	["liwan-desktop-full-dark.png", true, "full"],
+	["liwan-hero.png", false, "wide"],
+	["liwan-hero-dark.png", true, "wide"],
+	["liwan-hero-mobile.png", false, "mobile"],
+	["liwan-hero-mobile-dark.png", true, "mobile"],
+] as const;
+for (const [name, darkMode, layout] of captures) {
 	const page = await browser.newPage();
-	await page.setViewport(viewport);
+	const captureViewport =
+		layout === "wide"
+			? { width: 1360, height: 1020 }
+			: layout === "mobile"
+				? { width: 390, height: 740, deviceScaleFactor: 2 }
+				: viewport;
+	await page.setViewport(captureViewport);
 	await page.emulateMediaFeatures([
 		{ name: "prefers-color-scheme", value: darkMode ? "dark" : "light" },
 		{ name: "prefers-reduced-motion", value: "reduce" },
@@ -57,16 +68,38 @@ for (const [name, darkMode, fullPage] of [
 			sheet.replaceSync(styles);
 			document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
 		},
-		`${screenshotStyles} ${fullPage ? fullPageStyles : compactStyles}`,
+		`${screenshotStyles} ${layout === "full" ? fullPageStyles : layout === "mobile" ? "" : compactStyles}`,
 	);
 	await page.goto("https://demo.liwan.dev/p/liwan.dev", { waitUntil: "networkidle2" });
 	await page.waitForSelector(".geocard", { visible: true });
 	await page.evaluate(async () => {
 		await document.fonts.ready;
 	});
+	if (layout === "wide") {
+		await page.evaluate(() => {
+			const range = [...document.querySelectorAll("button")].find(
+				(button) => button.textContent.trim() === "Last 30 Days",
+			);
+			if (!range) throw new Error("Could not find the dashboard date range button");
+			range.click();
+		});
+		await page.waitForFunction(() => {
+			const compare = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+				(item) => item.textContent.trim() === "Compare",
+			);
+			if (!compare) return false;
+			compare.click();
+			return true;
+		});
+		await page.waitForFunction(() => Boolean(document.querySelector("#comparison-line")?.getAttribute("d")));
+		await page.evaluate(() => {
+			if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+		});
+		await page.mouse.move(0, 0);
+	}
 
-	const imagePath = join(__dirname, "../../data/images", name);
-	if (fullPage) {
+	const imagePath = join(imageDirectory, name);
+	if (layout !== "compact") {
 		await page.screenshot({ path: imagePath, fullPage: true });
 	} else {
 		const height = await page.$eval(".geocard", (card) =>
@@ -75,6 +108,14 @@ for (const [name, darkMode, fullPage] of [
 		await page.screenshot({ path: imagePath, clip: { x: 0, y: 0, width: viewport.width, height } });
 	}
 	await page.close();
-	await addRoundedCorners(imagePath, cornerRadius);
+	if (layout === "compact" || layout === "full") await addRoundedCorners(imagePath, cornerRadius);
 }
-await browser.close();
+
+const preview = await browser.newPage();
+await preview.setViewport({ width: 1280, height: 640 });
+await preview.goto(new URL("./preview.html", import.meta.url).href, { waitUntil: "networkidle2" });
+await preview.evaluate(async () => {
+	await document.fonts.ready;
+	await Promise.all(Array.from(document.images, (image) => image.decode()));
+});
+await preview.screenshot({ path: join(imageDirectory, "liwan-social-preview.png") });

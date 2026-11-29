@@ -76,8 +76,10 @@ struct UpdateUserRequest {
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
 struct UserResponse {
     username: String,
+    display_name: String,
     role: UserRole,
 }
 
@@ -347,7 +349,7 @@ async fn get_users(app: State<RouterState>, Admin(_): Admin) -> ApiResult<Json<U
         .http_status(StatusCode::INTERNAL_SERVER_ERROR)?
         .http_err("Failed to get users", StatusCode::INTERNAL_SERVER_ERROR)?
         .into_iter()
-        .map(|u| UserResponse { username: u.username, role: u.role })
+        .map(|u| UserResponse { username: u.username, display_name: u.display_name, role: u.role })
         .collect();
 
     Ok(Json(UsersResponse { users }))
@@ -482,10 +484,13 @@ async fn remove_user(
         http_bail!(StatusCode::FORBIDDEN, "Cannot delete own user")
     }
 
-    tokio::task::spawn_blocking(move || app.users.delete(&username))
+    let deleted = tokio::task::spawn_blocking(move || app.users.delete(&username))
         .await
         .http_status(StatusCode::INTERNAL_SERVER_ERROR)?
         .http_err("Failed to delete user", StatusCode::INTERNAL_SERVER_ERROR)?;
+    if !deleted {
+        http_bail!(StatusCode::NOT_FOUND, "User not found or cannot be deleted");
+    }
 
     Ok(empty_response())
 }

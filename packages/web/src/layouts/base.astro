@@ -98,3 +98,16 @@ type Props = { title: string; hideFooter?: boolean };
     </style>
   </body>
 </html>
+
+<script>
+  import { prepareNavigation } from "@/navigation";
+
+  document.addEventListener("astro:before-preparation", (event) => {
+    const data = prepareNavigation(event.to.pathname, event.signal);
+    if (!data) return;
+    const loadPage = event.loader;
+    event.loader = async () => {
+      await Promise.all([loadPage(), data]);
+    };
+  });
+</script>

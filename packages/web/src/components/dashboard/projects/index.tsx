@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { Accordion } from "@base-ui/react/accordion";
 import { ChevronDownIcon } from "lucide-react";
 
-import { api, useQuery } from "@/api";
+import { useQuery } from "@/api";
+import { projectsQuery } from "@/api/projects";
 import { DateRange } from "@/api/ranges";
 import { LineGraph } from "@/components/dashboard/project/graph";
 import { SelectMetrics } from "@/components/dashboard/project/metric";
@@ -44,11 +45,7 @@ const NoProjects = () => {
 };
 
 export const Projects = () => {
-	const { data, isLoading, isError } = useQuery({
-		queryKey: ["projects"],
-		placeholderData: (previous) => previous,
-		queryFn: () => api["/api/dashboard/projects"].get().json(),
-	});
+	const { data, isLoading, isError } = useQuery(projectsQuery);
 
 	const { metric, setMetric } = useMetric();
 	const { range, setRange, interval, selectGraphRange, undoGraphRange } = useRange();
@@ -66,7 +63,7 @@ export const Projects = () => {
 		if (range.variant === "allTime") setRange(new DateRange(range.value));
 	}, [range, setRange]);
 
-	if (isError)
+	if (isError && !data)
 		return (
 			<div className={styles.info}>
 				<h1>Failed to load dashboard</h1>

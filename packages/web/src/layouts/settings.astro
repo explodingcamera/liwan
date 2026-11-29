@@ -3,6 +3,7 @@ import {
 	CodeIcon,
 	DatabaseIcon,
 	KeyRoundIcon,
+	NetworkIcon,
 	ShieldCheckIcon,
 	TablePropertiesIcon,
 	UserIcon,
@@ -13,10 +14,11 @@ import Layout from "./layout.astro";
 
 type Props = {
 	title: string;
+	splitCards?: boolean;
 };
 
 const path = Astro.url.pathname;
-const { title } = Astro.props;
+const { title, splitCards } = Astro.props;
 
 const groups = [
 	{
@@ -33,9 +35,9 @@ const groups = [
 		pages: [
 			{ href: "/settings/collection", label: "Collection", icon: DatabaseIcon },
 			{ href: "/settings/users", label: "Users", icon: UsersIcon },
-			{ href: "/settings/teams", label: "Teams", icon: UsersIcon },
-			{ href: "/settings/authentication", label: "Authentication", icon: ShieldCheckIcon },
+			{ href: "/settings/teams", label: "Teams", icon: NetworkIcon },
 			{ href: "/settings/api-keys", label: "API Keys", icon: KeyRoundIcon },
+			{ href: "/settings/authentication", label: "Authentication", icon: ShieldCheckIcon },
 		],
 	},
 ];
@@ -69,7 +71,7 @@ const groups = [
         </ul>
       ))}
     </aside>
-    <article class="content">
+    <article class:list={["content", { "split-cards": splitCards }]}>
       <slot />
     </article>
   </div>
@@ -77,12 +79,17 @@ const groups = [
 
 <script>
   import { navigate } from "astro:transitions/client";
-  import { api } from "@/api/client";
   import { queryClient } from "@/api/query";
+  import { meQuery } from "@/api/settings";
   import { appPath } from "@/config";
 
   function handleSelectChange(event: Event) {
     navigate(appPath((event.currentTarget as HTMLSelectElement).value));
+  }
+
+  function isAdminPage(settings: HTMLElement, pathname: string) {
+    return !!settings.querySelector("[data-admin-nav] a[aria-current]") ||
+      ["/settings/projects/", "/settings/entities/"].some((path) => pathname.startsWith(appPath(path)));
   }
 
   document.addEventListener("astro:before-swap", (event) => {
@@ -90,9 +97,7 @@ const groups = [
     const nextSettings = event.newDocument.querySelector<HTMLElement>(".settings");
     if (!role || !nextSettings) return;
 
-    const adminPage = !!nextSettings.querySelector("[data-admin-nav] a[aria-current]") ||
-      ["/settings/projects/", "/settings/entities/"].some((path) => event.to.pathname.startsWith(appPath(path)));
-    if (role === "admin" || !adminPage) nextSettings.dataset.role = role;
+    if (role === "admin" || !isAdminPage(nextSettings, event.to.pathname)) nextSettings.dataset.role = role;
   });
 
   document.addEventListener("astro:page-load", async () => {
@@ -101,15 +106,10 @@ const groups = [
     document.getElementById("select-settings-page")?.addEventListener("change", handleSelectChange);
 
     try {
-      const { role } = await queryClient.fetchQuery({
-        queryKey: ["me"],
-        queryFn: () => api["/api/dashboard/auth/me"].get().json(),
-        staleTime: 5 * 60_000,
-      });
+      const { role } = await queryClient.query(meQuery);
+      if (!settings.isConnected) return;
       if (role !== "admin") {
-        if (settings.querySelector("[data-admin-nav] a[aria-current]") ||
-            ["/settings/projects/", "/settings/entities/"].some((path) =>
-              window.location.pathname.startsWith(`${appPath(path)}`))) {
+        if (isAdminPage(settings, window.location.pathname)) {
           window.location.replace(appPath("/settings/me"));
           return;
         }
@@ -117,6 +117,7 @@ const groups = [
       }
       settings.dataset.role = role;
     } catch (error) {
+      if (!settings.isConnected) return;
       if ((error as { status?: number }).status === 401) {
         const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}`;
         window.location.replace(appPath(`/login?${new URLSearchParams({ returnTo })}`));
@@ -163,7 +164,7 @@ const groups = [
 
   .settings {
     display: flex;
-    height: 100%;
+    align-items: flex-start;
     margin-top: 1rem;
   }
 
@@ -175,6 +176,11 @@ const groups = [
     padding: 0.8rem 1rem;
     border-radius: var(--radius);
     background: var(--surface);
+  }
+
+  .content.split-cards {
+    padding: 0;
+    background: transparent;
   }
 
   aside {
@@ -251,6 +257,7 @@ const groups = [
     }
     .settings {
       flex-direction: column;
+      align-items: stretch;
     }
   }
 </style>

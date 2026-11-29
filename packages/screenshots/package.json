@@ -4,7 +4,6 @@
 	"module": "index.ts",
 	"type": "module",
 	"scripts": {
-		"preview": "bun run preview.ts",
 		"screenshots": "bun run index.ts",
 		"typecheck": "tsc --noEmit"
 	},

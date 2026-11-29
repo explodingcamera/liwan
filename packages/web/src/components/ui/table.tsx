@@ -1,7 +1,6 @@
 import styles from "./table.module.css";
 
 import type { ReactElement } from "react";
-import { useEffect, useState } from "react";
 
 import { LoadingSpinner } from "./loading";
 
@@ -24,18 +23,14 @@ export const Table = <T extends { id: string }>({
 	isLoading: boolean;
 	emptyMessage?: string;
 }) => {
-	// prevent hydration mismatch
-	const [loading, setLoading] = useState(true);
-	useEffect(() => setLoading(isLoading), [isLoading]);
-
-	if (loading) return <LoadingSpinner />;
+	if (isLoading) return <LoadingSpinner />;
 
 	return (
 		<div className={styles.container}>
 			<table className={styles.table}>
 				<thead>
 					<tr>
-						{columns?.map((col) => (
+						{columns.map((col) => (
 							<th
 								scope="col"
 								key={col.id}
@@ -49,7 +44,7 @@ export const Table = <T extends { id: string }>({
 					</tr>
 				</thead>
 				<tbody>
-					{rows?.length ? (
+					{rows.length ? (
 						rows.map((row) => (
 							<tr key={row.id}>
 								{columns?.map((col) => (
@@ -61,7 +56,7 @@ export const Table = <T extends { id: string }>({
 						))
 					) : (
 						<tr>
-							<td colSpan={columns?.length} className={styles.empty}>
+							<td colSpan={columns.length} className={styles.empty}>
 								{emptyMessage}
 							</td>
 						</tr>

@@ -1,5 +1,6 @@
 ---
 import { CollectionSettingsPage } from "@/components/settings/collection";
+import PageFallback from "@/components/ui/page-fallback.astro";
 import Settings from "@/layouts/settings.astro";
 ---
 
@@ -16,5 +17,7 @@ import Settings from "@/layouts/settings.astro";
       rel="noopener noreferrer">cookie banner considerations</a
     >.
   </p>
-  <CollectionSettingsPage client:only="react" />
+  <CollectionSettingsPage client:only="react">
+    <PageFallback slot="fallback" />
+  </CollectionSettingsPage>
 </Settings>

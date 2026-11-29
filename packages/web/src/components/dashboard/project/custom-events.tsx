@@ -51,9 +51,10 @@ export const CustomEventsCard = ({
 		projectId: query.project.id,
 		range: query.range,
 		filters: query.filters,
-		enabled: !query.project.customEventsHidden && !unsupportedFilter,
+		enabled: query.enabled && !query.project.customEventsHidden && !unsupportedFilter,
 		comparisonRange: query.comparisonRange,
 	});
+	const isLoading = events.isLoading || (!query.enabled && !unsupportedFilter && !events.data && !events.error);
 	const rows = (events.data?.rows ?? []).filter(
 		(row) => query.eventName === "pageview" || row.name === query.eventName,
 	);
@@ -66,7 +67,7 @@ export const CustomEventsCard = ({
 		? "Entry and exit page filters are not supported for custom events."
 		: events.error
 			? "Could not load custom events."
-			: !events.isLoading && rows.length === 0
+			: !isLoading && rows.length === 0
 				? "No custom events in this range"
 				: undefined;
 	const biggest = rows.reduce((max, row) => Math.max(max, row.completions ?? 0, row.comparisonCompletions ?? 0), 0);
@@ -110,8 +111,8 @@ export const CustomEventsCard = ({
 	return (
 		<article className={cardStyles.card}>
 			<EventsHeader />
-			<div className={cardStyles.dimensionTable} aria-busy={events.isLoading}>
-				{events.isLoading && (
+			<div className={cardStyles.dimensionTable} aria-busy={isLoading}>
+				{isLoading && (
 					<div className={cardStyles.loadingOverlay} data-no-delay={!events.data}>
 						<LoadingSpinner immediate />
 					</div>
@@ -152,9 +153,9 @@ export const CustomEventsCard = ({
 							onChange={(event) => setSearch(event.target.value)}
 							className={cardStyles.search}
 						/>
-						<div className={cardStyles.detailRows} aria-busy={events.isLoading}>
+						<div className={cardStyles.detailRows} aria-busy={isLoading}>
 							{searchResults.map(renderRow)}
-							{events.isLoading && (
+							{isLoading && (
 								<div className={cardStyles.loadingOverlay} data-no-delay={!events.data}>
 									<LoadingSpinner immediate />
 								</div>

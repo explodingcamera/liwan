@@ -8,16 +8,19 @@
   background: var(--field);
 }
 
-.snippet code {
-  display: block;
-  min-width: 0;
-  padding: 0.9rem 3rem 0.9rem 0.9rem;
-  background: transparent;
-  color: color-mix(in srgb, var(--text) 82%, var(--text-muted));
-  white-space: normal;
+.codeBlock pre {
+  margin: 0;
+  padding: 0.75rem 3rem 0.75rem 0.9rem;
+  color: var(--text);
+  font-size: 0.875em;
+  line-height: 1.55;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
-  word-break: break-word;
-  font-weight: 500;
+}
+
+.codeBlock code {
+  background: transparent;
+  font-size: inherit;
 }
 
 .value {
@@ -42,25 +45,15 @@
 }
 
 .tag {
-  color: var(--text-icon);
-  font-weight: 650;
+  color: light-dark(#1e7734, #ff79c6);
 }
 
-.entity {
-  display: inline;
-  width: auto;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font: inherit;
-  font-style: normal;
-  color: var(--text-icon);
-  font-weight: 650;
-  text-decoration: underline;
-  text-decoration-style: dotted;
-  text-underline-offset: 0.16em;
-  box-shadow: none;
+.attribute {
+  color: light-dark(#6f42c1, #50fa7b);
+}
+
+.string {
+  color: light-dark(#032f62, #f1fa8c);
 }
 
 .copyButton {
@@ -92,4 +85,13 @@
 .copyButton:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+
+.codeBlock .copyButton {
+  top: 0.45rem;
+  transform: none;
+}
+
+.codeBlock .copyButton:hover {
+  background: var(--surface-hover);
 }

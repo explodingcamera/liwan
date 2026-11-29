@@ -1,9 +1,10 @@
 import settingsStyles from "../settings.module.css";
 import styles from "./collection.module.css";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { api, queryClient, useQuery } from "@/api";
+import { collectionQuery } from "@/api/settings";
 import { Dialog } from "@/components/ui/dialog";
 import { LoadingSpinner } from "@/components/ui/loading";
 import { createToast } from "@/components/ui/toast";
@@ -23,25 +24,21 @@ const collectionTabItems = collectionTabs.map((value) => ({
 }));
 
 export const CollectionSettingsPage = () => {
-	const { data: settings, error: loadError } = useQuery({
-		queryKey: ["collection-settings"],
-		staleTime: 30_000,
-		queryFn: () => api["/api/dashboard/settings"].get().json(),
-	});
+	const { data: settings, isPending, isLoadingError } = useQuery(collectionQuery);
 	const [tab, setTab] = useState<CollectionTab>("tracking");
 	const [pruneResult, setPruneResult] = useState<string>();
 	const [pruneResultOpen, setPruneResultOpen] = useState(false);
-	useEffect(() => {
-		if (loadError) createToast("Failed to load collection settings", "error");
-	}, [loadError]);
+
+	if (isPending) return <LoadingSpinner />;
+	if (isLoadingError) return <p>Could not load collection settings.</p>;
 
 	const saveSettings = (next: CollectionSettings) => {
-		queryClient.setQueryData(["collection-settings"], next);
+		queryClient.setQueryData(collectionQuery.queryKey, next);
 		api["/api/dashboard/settings"]
 			.put({ json: next })
 			.then(() => createToast("Collection settings updated", "success"))
 			.catch(() => {
-				queryClient.invalidateQueries({ queryKey: ["collection-settings"] });
+				queryClient.invalidateQueries({ queryKey: collectionQuery.queryKey });
 				createToast("Failed to update collection settings", "error");
 			});
 	};
@@ -65,11 +62,10 @@ export const CollectionSettingsPage = () => {
 
 	return (
 		<div>
-			{!settings && !loadError && <LoadingSpinner />}
 			{settings && (
 				<SettingsForm id="collection-settings-form">
 					<SettingsTabs value={tab} onValueChange={setTab} tabs={collectionTabItems}>
-						<SettingsPanel value="tracking">
+						<SettingsPanel value="tracking" className={styles.tracking}>
 							<SettingsField
 								label="Visitor grouping"
 								description={

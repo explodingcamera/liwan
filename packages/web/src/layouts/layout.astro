@@ -15,7 +15,20 @@ const { title } = Astro.props;
       <ul>
         <li>
           <a href="/" class="logo">
-            <img src="/favicon.svg" alt="liwan logo" width="24" height="24" />
+            <svg
+              width="24"
+              height="24"
+              viewBox="0 0 500 500"
+              fill="currentColor"
+              stroke="currentColor"
+              stroke-width="6"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M424.42 479.627L300.934 20.8574H341.348L464.834 479.627H424.42Z" />
+              <path d="M308.645 20.8574L185.159 479.627H144.745L268.231 20.8574H308.645Z" />
+              <path d="M199.874 20.8574L76.388 479.627H35.9744L159.46 20.8574H199.874Z" />
+            </svg>
             <strong>liwan</strong>
           </a>
         </li>
@@ -66,6 +79,10 @@ const { title } = Astro.props;
 
   .logo strong {
     font-weight: 500;
+  }
+
+  .logo svg {
+    flex: none;
   }
 
   main,

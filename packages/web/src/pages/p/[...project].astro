@@ -2,6 +2,7 @@
 import type { GetStaticPaths } from "astro";
 
 import { Project, ProjectLoading } from "@/components/dashboard/project";
+import PageFallback from "@/components/ui/page-fallback.astro";
 import Layout from "@/layouts/layout.astro";
 
 export const getStaticPaths = (() => {
@@ -11,6 +12,15 @@ export const getStaticPaths = (() => {
 
 <Layout title="Project Details">
   <Project client:only="react">
-    <ProjectLoading slot="fallback" />
+    <PageFallback slot="fallback"><ProjectLoading /></PageFallback>
   </Project>
 </Layout>
+
+<script>
+  import { projectIdFromPath, projectQuery } from "@/api/projects";
+  import { queryClient } from "@/api/query";
+  import { basePath } from "@/config";
+
+  const projectId = projectIdFromPath(window.location.pathname.slice(basePath.length));
+  if (projectId) void queryClient.query(projectQuery(projectId)).catch(() => {});
+</script>

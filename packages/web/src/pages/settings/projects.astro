@@ -1,5 +1,6 @@
 ---
 import { CreateProject, ProjectsTable } from "@/components/settings/projects";
+import PageFallback from "@/components/ui/page-fallback.astro";
 import Settings from "@/layouts/settings.astro";
 ---
 
@@ -12,5 +13,7 @@ import Settings from "@/layouts/settings.astro";
     Projects group one or more entities for dashboard reporting and access
     control.
   </p>
-  <ProjectsTable client:load />
+  <ProjectsTable client:only="react">
+    <PageFallback slot="fallback" />
+  </ProjectsTable>
 </Settings>

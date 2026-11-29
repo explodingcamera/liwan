@@ -37,20 +37,26 @@ export const CopyableValue = ({ value, label }: { value: string; label: string }
 export const Snippet = ({ entityId }: { entityId: string }) => {
 	const baseUrl = runtimeConfig?.baseUrl ?? window.location.origin;
 	const scriptUrl = `${baseUrl.replace(/\/$/, "")}/script.js`;
-	const code = `<script type="module" data-entity="${entityId}" src="${scriptUrl}"></script>`;
+	const code = `<script\n  type="module"\n  src="${scriptUrl}"\n  data-entity="${entityId}"\n></script>`;
 
 	return (
-		<div className={styles.snippet}>
-			<code>
-				<span className={styles.tag}>{"<script"}</span>
-				{' type="module" data-entity="'}
-				<span className={styles.entity}>{entityId}</span>
-				{'" src="'}
-				{scriptUrl}
-				{`"`}
-				<span className={styles.tag}>{"></script>"}</span>
-			</code>
+		<div className={`${styles.snippet} ${styles.codeBlock}`}>
 			<CopyButton value={code} label="Snippet" />
+			<pre>
+				<code>
+					{"<"}
+					<span className={styles.tag}>script</span>
+					{"\n  "}
+					<span className={styles.attribute}>type</span>=<span className={styles.string}>{'"module"'}</span>
+					{"\n  "}
+					<span className={styles.attribute}>src</span>=<span className={styles.string}>{`"${scriptUrl}"`}</span>
+					{"\n  "}
+					<span className={styles.attribute}>data-entity</span>=<span className={styles.string}>{`"${entityId}"`}</span>
+					{"\n></"}
+					<span className={styles.tag}>script</span>
+					{">"}
+				</code>
+			</pre>
 		</div>
 	);
 };

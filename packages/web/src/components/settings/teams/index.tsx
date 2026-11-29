@@ -47,7 +47,7 @@ export const CreateTeam = () => {
 			}
 		>
 			<form onSubmit={handleSubmit}>
-				<SettingsField label="Team name *">
+				<SettingsField label="Team name*">
 					<input name="displayName" required autoComplete="off" />
 				</SettingsField>
 				<div className="action-row">
@@ -62,8 +62,8 @@ export const CreateTeam = () => {
 };
 
 export const TeamsTable = () => {
-	const { teams, isLoading, error } = useTeams();
-	if (error) return <p>Could not load teams.</p>;
+	const { teams, isLoading, isLoadingError } = useTeams();
+	if (isLoadingError) return <p>Could not load teams.</p>;
 	const columns: Column<(typeof teams)[number]>[] = [
 		{
 			id: "name",
@@ -83,10 +83,7 @@ export const TeamsTable = () => {
 };
 
 export const TeamSettingsPage = ({ teamId }: { teamId: string }) => {
-	const [id, setId] = useState(teamId);
-	useEffect(() => {
-		setId(getSettingsPathId("/settings/teams/") || teamId);
-	}, [teamId]);
+	const id = getSettingsPathId("/settings/teams/") || teamId;
 	return <TeamSettingsContent key={id} teamId={id} />;
 };
 
@@ -149,7 +146,7 @@ const TeamSettingsContent = ({ teamId }: { teamId: string }) => {
 		<SettingsForm>
 			<SettingsHeader title={team.displayName} backHref={appPath("/settings/teams")} backLabel="Back to teams" />
 			<div className={styles.detailPanel}>
-				<SettingsField label="Team name *">
+				<SettingsField label="Team name*">
 					<input
 						value={name}
 						required

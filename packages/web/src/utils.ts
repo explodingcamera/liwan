@@ -25,9 +25,22 @@ export const cls = (class1: ClassName | ClassName[], ...classes: (ClassName | Cl
 		.filter((cls): cls is string => typeof cls === "string" && cls.length > 0)
 		.join(" ");
 
-// get the username cookie or undefined if not set
-export const getUsername = () =>
-	typeof document !== "undefined" ? document.cookie.match(/liwan-username=(.*?)(;|$)/)?.[1] : undefined;
+export const getPublicProfile = (): { username: string; displayName?: string } | undefined => {
+	if (typeof document === "undefined") return;
+	const profile = document.cookie.match(/(?:^|;\s*)liwan-profile=([^;]*)/)?.[1];
+	if (profile) {
+		try {
+			const { username, displayName } = JSON.parse(decodeURIComponent(profile));
+			if (typeof username === "string" && username && typeof displayName === "string") {
+				return { username, displayName };
+			}
+		} catch {
+			// Ignore malformed profile cookies.
+		}
+	}
+};
+
+export const getUsername = () => getPublicProfile()?.username;
 
 export const tryParseUrl = (url: string) => {
 	try {

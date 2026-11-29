@@ -201,14 +201,16 @@
   place-items: center;
   width: 2rem;
   height: 2rem;
-  border: 1px solid transparent;
+  min-height: 0;
+  padding: 0;
+  border: 0;
   border-radius: var(--radius-full);
+  background: transparent;
   color: var(--text-muted);
 }
 
-.settingsLink:hover {
-  background: var(--surface);
+.settingsLink:hover:not(:disabled) {
+  background: var(--surface-hover);
   color: var(--text);
-  border-color: var(--border-surface);
   text-decoration: none;
 }

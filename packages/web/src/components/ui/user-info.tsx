@@ -1,6 +1,7 @@
 import menuStyles from "./menu.module.css";
 import styles from "./user-info.module.css";
 
+import { useEffect, useState } from "react";
 import { Menu } from "@base-ui/react/menu";
 import {
 	ChevronDownIcon,
@@ -13,12 +14,17 @@ import {
 
 import { api, queryClient } from "@/api";
 import { appPath, basePath } from "@/config";
-import { getUsername } from "@/utils";
+import { getPublicProfile } from "@/utils";
 
 export const LoginButton = () => {
-	const username = getUsername();
+	const [profile, setProfile] = useState(getPublicProfile);
+	useEffect(() => {
+		const refreshProfile = () => setProfile(getPublicProfile());
+		window.addEventListener("liwan:profile-change", refreshProfile);
+		return () => window.removeEventListener("liwan:profile-change", refreshProfile);
+	}, []);
 	const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-	if (!username)
+	if (!profile)
 		return (
 			<a className={styles.loginLink} href={appPath(`/login?${new URLSearchParams({ returnTo })}`)}>
 				Login
@@ -28,8 +34,8 @@ export const LoginButton = () => {
 	return (
 		<Menu.Root>
 			<Menu.Trigger className={styles.trigger}>
-				<UserIcon size="24" />
-				{username}
+				<UserIcon size="24" aria-hidden="true" />
+				<span>{profile.displayName ?? profile.username}</span>
 				<ChevronDownIcon size="16" aria-hidden="true" />
 			</Menu.Trigger>
 			<Menu.Portal>
@@ -52,7 +58,7 @@ export const LoginButton = () => {
 								// Remove the public cookie left at / when moving an existing installation to a subpath.
 								if (basePath) {
 									// biome-ignore lint/suspicious/noDocumentCookie: Cookie Store API is not supported in all browsers.
-									document.cookie = "liwan-username=; Max-Age=0; Path=/";
+									document.cookie = "liwan-profile=; Max-Age=0; Path=/";
 								}
 								api["/api/dashboard/auth/logout"].post().then(() => {
 									queryClient.clear();

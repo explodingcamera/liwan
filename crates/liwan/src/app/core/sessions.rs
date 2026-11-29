@@ -1,7 +1,7 @@
 use crate::app::{SqlitePool, models};
 use crate::utils::timestamp::SqlTimestamp;
 use anyhow::Result;
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use rusqlite::OptionalExtension;
 use std::collections::HashSet;
 
@@ -10,21 +10,45 @@ pub struct LiwanSessions {
     pool: SqlitePool,
 }
 
+/// Metadata for an active session, including its private server-side token.
+pub(crate) struct ActiveSession {
+    pub token: String,
+    pub last_used_at: Option<Timestamp>,
+    pub country: Option<String>,
+    pub city: Option<String>,
+    pub device: Option<String>,
+    pub current: bool,
+}
+
 impl LiwanSessions {
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }
     }
 
     /// Create a new session
-    pub fn create(&self, session_id: &str, username: &str, expires_at: Timestamp) -> Result<()> {
+    pub fn create(
+        &self,
+        session_id: &str,
+        username: &str,
+        expires_at: Timestamp,
+        country: Option<&str>,
+        city: Option<&str>,
+        device: Option<&str>,
+    ) -> Result<()> {
         let conn = self.pool.get()?;
-        let mut stmt = conn
-            .prepare_cached("insert into sessions (id, username, expires_at) values (:id, :username, :expires_at)")?;
-        stmt.execute(rusqlite::named_params! {
-            ":id": session_id,
-            ":username": username,
-            ":expires_at": SqlTimestamp(expires_at),
-        })?;
+        let mut stmt = conn.prepare_cached(
+            "insert into sessions (id, username, expires_at, last_used_at, country, city, device)
+             values (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        )?;
+        stmt.execute((
+            session_id,
+            username,
+            SqlTimestamp(expires_at),
+            SqlTimestamp(Timestamp::now()),
+            country,
+            city,
+            device,
+        ))?;
         Ok(())
     }
 
@@ -32,15 +56,25 @@ impl LiwanSessions {
     /// Returns `None` if the session is expired
     pub fn get(&self, session_id: &str) -> Result<Option<models::User>> {
         let conn = self.pool.get()?;
+        let now = Timestamp::now();
 
         let user = conn
             .query_row(
-                "select u.username, u.role from sessions s join users u on lower(u.username) = lower(s.username) where s.id = ? and s.expires_at > ?",
-                rusqlite::params![session_id, SqlTimestamp(Timestamp::now())],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                "select u.username, u.role, s.last_used_at from sessions s join users u on lower(u.username) = lower(s.username) where s.id = ? and s.expires_at > ?",
+                (session_id, SqlTimestamp(now)),
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, Option<SqlTimestamp>>(2)?)),
             )
             .optional()?;
-        let Some((username, role)) = user else { return Ok(None) };
+        let Some((username, role, last_used_at)) = user else { return Ok(None) };
+        let cutoff = now - SignedDuration::from_mins(5);
+        if last_used_at.is_none_or(|last| last.0 < cutoff)
+            && let Err(error) = conn.execute(
+                "update sessions set last_used_at = ?1 where id = ?2 and (last_used_at is null or last_used_at < ?3)",
+                (SqlTimestamp(now), session_id, SqlTimestamp(cutoff)),
+            )
+        {
+            tracing::warn!(%error, "Failed to record session activity");
+        }
 
         let mut teams = conn.prepare_cached(
             "select t.all_projects, t.all_entities, t.permissions_json,
@@ -96,6 +130,42 @@ impl LiwanSessions {
                 permissions,
             },
         }))
+    }
+
+    /// List a user's active sessions, with the current session first.
+    pub(crate) fn list_active(&self, username: &str, current_id: &str) -> Result<Vec<ActiveSession>> {
+        let conn = self.pool.get()?;
+        let mut stmt = conn.prepare_cached(
+            "select id, last_used_at, country, city, device, id = ?1 as is_current from sessions
+             where lower(username) = lower(?2) and expires_at > ?3
+             order by is_current desc, last_used_at desc, expires_at desc, id",
+        )?;
+        let rows = stmt.query_map(rusqlite::params![current_id, username, SqlTimestamp(Timestamp::now())], |row| {
+            Ok(ActiveSession {
+                token: row.get(0)?,
+                last_used_at: row.get::<_, Option<SqlTimestamp>>(1)?.map(|time| time.0),
+                country: row.get(2)?,
+                city: row.get(3)?,
+                device: row.get(4)?,
+                current: row.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Revoke an active session belonging to the user, except the current session.
+    pub(crate) fn revoke_one(&self, username: &str, current_id: &str, public_id: &str) -> Result<bool> {
+        let Some(session) = self
+            .list_active(username, current_id)?
+            .into_iter()
+            .find(|session| !session.current && blake3::hash(session.token.as_bytes()).to_hex().as_str() == public_id)
+        else {
+            return Ok(false);
+        };
+        Ok(self.pool.get()?.execute(
+            "delete from sessions where id = ?1 and lower(username) = lower(?2) and id != ?3",
+            (session.token, username, current_id),
+        )? > 0)
     }
 
     /// Revoke all sessions belonging to a user.

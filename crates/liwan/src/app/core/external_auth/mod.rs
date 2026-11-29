@@ -104,6 +104,7 @@ pub(super) struct ExternalIdentity {
     provider_key: String,
     subject: String,
     username_hint: Option<String>,
+    display_name: Option<String>,
     groups: Option<Vec<String>>,
     groups_overage: bool,
 }
@@ -394,7 +395,15 @@ impl LiwanExternalAuth {
         let _guard = self.runtime.settings_update.lock().await;
         let settings = self.current_flow_settings(flow.settings_fingerprint)?;
         let username = match self.find_user(&identity.provider_key, &identity.subject)? {
-            Some(username) => username,
+            Some(username) => {
+                if let Some(name) = &identity.display_name {
+                    self.pool.get()?.execute(
+                        "update users set provider_display_name = ? where username = ? and provider_display_name is not ?",
+                        (name, &username, name),
+                    )?;
+                }
+                username
+            }
             None if settings.allow_user_creation => self.create_user(&identity, &settings)?,
             None => bail!("external user creation is disabled"),
         };
@@ -522,8 +531,8 @@ impl LiwanExternalAuth {
         };
 
         transaction.execute(
-            "insert into users (username, password_hash, role) values (?, null, ?)",
-            rusqlite::params![username, UserRole::User.to_string()],
+            "insert into users (username, password_hash, role, provider_display_name) values (?, null, ?, ?)",
+            rusqlite::params![username, UserRole::User.to_string(), identity.display_name],
         )?;
         transaction.execute(
             "insert into external_identities (provider_key, subject, username) values (?, ?, ?)",
@@ -690,6 +699,7 @@ mod tests {
             provider_key: "https://issuer.example".to_string(),
             subject: "123".to_string(),
             username_hint: Some("Test Person@example.com".to_string()),
+            display_name: Some("Test Person".to_string()),
             groups: None,
             groups_overage: false,
         };
@@ -697,6 +707,11 @@ mod tests {
         let username = app.external_auth.create_user(&identity, &app.external_auth.settings().unwrap()).unwrap();
         assert_eq!(username, "testperson");
         assert_eq!(app.external_auth.find_user(&identity.provider_key, &identity.subject).unwrap(), Some(username));
+        assert_eq!(app.users.account_details("testperson").unwrap(), ("Test Person".to_owned(), false));
+        app.users.set_display_name("testperson", Some("Custom Name")).unwrap();
+        assert_eq!(app.users.account_details("testperson").unwrap(), ("Custom Name".to_owned(), false));
+        app.users.set_display_name("testperson", None).unwrap();
+        assert_eq!(app.users.account_details("testperson").unwrap(), ("Test Person".to_owned(), false));
         assert!(!app.users.check_login("testperson", "anything").unwrap());
     }
 
@@ -708,6 +723,7 @@ mod tests {
             provider_key: "https://issuer.example".to_string(),
             subject: "42".to_string(),
             username_hint: Some("person".to_string()),
+            display_name: None,
             groups: None,
             groups_overage: false,
         };
@@ -727,6 +743,7 @@ mod tests {
             provider_key: "https://issuer.example".to_string(),
             subject: "employee".to_string(),
             username_hint: Some("employee".to_string()),
+            display_name: None,
             groups: Some(vec!["engineering".to_string(), "other".to_string()]),
             groups_overage: false,
         };
@@ -758,6 +775,7 @@ mod tests {
             provider_key: "https://issuer.example".to_string(),
             subject: "employee".to_string(),
             username_hint: Some("employee".to_string()),
+            display_name: None,
             groups: None,
             groups_overage: false,
         };
@@ -782,6 +800,7 @@ mod tests {
             provider_key: "https://accounts.google.com".into(),
             subject: "123".into(),
             username_hint: Some("person@example.com".into()),
+            display_name: None,
             groups: None,
             groups_overage: false,
         };
@@ -828,12 +847,20 @@ mod tests {
             provider_key: "https://issuer.example".to_string(),
             subject: "42".to_string(),
             username_hint: Some("person".to_string()),
+            display_name: None,
             groups: None,
             groups_overage: false,
         };
         let username = app.external_auth.create_user(&identity, &app.external_auth.settings().unwrap()).unwrap();
         app.sessions
-            .create("session", &username, jiff::Timestamp::now() + jiff::SignedDuration::from_hours(1))
+            .create(
+                "session",
+                &username,
+                jiff::Timestamp::now() + jiff::SignedDuration::from_hours(1),
+                None,
+                None,
+                None,
+            )
             .unwrap();
 
         app.users.delete(&username).unwrap();

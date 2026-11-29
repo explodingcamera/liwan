@@ -1,7 +1,7 @@
 import dialogStyles from "./dialogs.module.css";
 import styles from "./settings.module.css";
 
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type SubmitEvent, useMemo, useState } from "react";
 import { CalendarDaysIcon, PlusIcon } from "lucide-react";
 
 import { api, useMutation } from "@/api";
@@ -171,7 +171,7 @@ const ExpirationField = ({ id, form, onChange }: FieldProps) => (
 );
 
 export const ApiKeys = () => {
-	const { keys, isLoading: loading } = useApiKeys();
+	const { keys, isLoading: loading, isLoadingError } = useApiKeys();
 	const [createOpen, setCreateOpen] = useState(false);
 	const [form, setForm] = useState(defaultForm);
 	const { displayName } = form;
@@ -190,7 +190,7 @@ export const ApiKeys = () => {
 		onError: () => createToast("Failed to create API key", "error"),
 	});
 
-	const create = (event: FormEvent<HTMLFormElement>) => {
+	const create = (event: SubmitEvent<HTMLFormElement>) => {
 		event.preventDefault();
 		if (!displayName.trim() || creating) return;
 		createKey({
@@ -267,7 +267,11 @@ export const ApiKeys = () => {
 			<p className="description">
 				Manage credentials for server-side applications. Choose the access and permissions each key needs.
 			</p>
-			<Table columns={columns} rows={keys} isLoading={loading} emptyMessage="No API keys have been created." />
+			{isLoadingError ? (
+				<p>Could not load API keys.</p>
+			) : (
+				<Table columns={columns} rows={keys} isLoading={loading} emptyMessage="No API keys have been created." />
+			)}
 
 			<Dialog
 				open={createOpen}
@@ -277,7 +281,7 @@ export const ApiKeys = () => {
 				title="Create API key"
 			>
 				<form onSubmit={create}>
-					<SettingsField label="Key name *">
+					<SettingsField label="Key name*">
 						<input
 							required
 							type="text"
@@ -316,19 +320,14 @@ export const ApiKeys = () => {
 };
 
 export const ApiKeySettingsPage = ({ keyId: keyIdProp }: { keyId: string }) => {
-	const { keys, isLoading: loading, error } = useApiKeys();
-	const [keyId, setKeyId] = useState<string>();
+	const { keys, isLoading: loading, isLoadingError } = useApiKeys();
+	const keyId = getSettingsPathId("/settings/api-keys/") || keyIdProp;
 	const key = keys.find((key) => key.id === keyId);
 
-	useEffect(() => {
-		setKeyId(getSettingsPathId("/settings/api-keys/") || keyIdProp);
-	}, [keyIdProp]);
-	useEffect(() => {
-		if (!loading && !error && keyId && !key) createToast("API key not found", "error");
-	}, [loading, error, keyId, key]);
-
-	if (loading || !keyId) return <LoadingSpinner />;
-	return key ? <ApiKeyEditor key={key.id} initialKey={key} /> : null;
+	if (isLoadingError) return <p>Could not load API keys.</p>;
+	if (loading) return <LoadingSpinner />;
+	if (!key) return <p>API key not found.</p>;
+	return <ApiKeyEditor key={key.id} initialKey={key} />;
 };
 
 const ApiKeyEditor = ({ initialKey }: { initialKey: ApiKey }) => {
@@ -386,7 +385,7 @@ const ApiKeyEditor = ({ initialKey }: { initialKey: ApiKey }) => {
 		});
 	};
 
-	const regenerate = (event: FormEvent<HTMLFormElement>) => {
+	const regenerate = (event: SubmitEvent<HTMLFormElement>) => {
 		event.preventDefault();
 		if (regenerating) return;
 		regenerateKey({ params: { key_id: key.id }, json: { expiration: form.expiration } });
@@ -397,7 +396,7 @@ const ApiKeyEditor = ({ initialKey }: { initialKey: ApiKey }) => {
 			<SettingsForm>
 				<SettingsHeader title={key.displayName} backHref={appPath("/settings/api-keys")} backLabel="Back to API Keys" />
 				<fieldset disabled={saving || regenerating} className={`${styles.detailPanel} ${styles.apiKeyDetailPanel}`}>
-					<SettingsField label="Name *" description="Identifies this key in the dashboard." name="displayName">
+					<SettingsField label="Name*" description="Identifies this key in the dashboard." name="displayName">
 						<input
 							required
 							maxLength={100}

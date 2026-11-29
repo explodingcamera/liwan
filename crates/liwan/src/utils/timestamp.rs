@@ -60,6 +60,22 @@ impl rusqlite::ToSql for SqlTimestamp {
     }
 }
 
+impl rusqlite::types::FromSql for SqlTimestamp {
+    fn column_result(value: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<Self> {
+        use rusqlite::types::{FromSqlError, ValueRef};
+
+        let timestamp = match value {
+            ValueRef::Integer(x) => Timestamp::from_second(x),
+            _ => {
+                let text = value.as_str()?;
+                text.parse::<Timestamp>()
+                    .or_else(|_| text.parse::<DateTime>()?.to_zoned_datetime(TimeZone::UTC).map(|dt| dt.timestamp()))
+            }
+        };
+        timestamp.map(Self).map_err(FromSqlError::other)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -83,21 +99,5 @@ mod tests {
         let timestamp = SqlTimestamp("1969-12-31T23:59:59.9999989Z".parse().unwrap());
         let decoded: SqlTimestamp = conn.query_row("select ?::timestamp", [timestamp], |row| row.get(0)).unwrap();
         assert_eq!(decoded.0, "1969-12-31T23:59:59.999998Z".parse().unwrap());
-    }
-}
-
-impl rusqlite::types::FromSql for SqlTimestamp {
-    fn column_result(value: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<Self> {
-        use rusqlite::types::{FromSqlError, ValueRef};
-
-        let timestamp = match value {
-            ValueRef::Integer(x) => Timestamp::from_second(x),
-            _ => {
-                let text = value.as_str()?;
-                text.parse::<Timestamp>()
-                    .or_else(|_| text.parse::<DateTime>()?.to_zoned_datetime(TimeZone::UTC).map(|dt| dt.timestamp()))
-            }
-        };
-        timestamp.map(Self).map_err(FromSqlError::other)
     }
 }

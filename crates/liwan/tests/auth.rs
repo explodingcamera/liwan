@@ -21,7 +21,7 @@ async fn test_login() -> Result<()> {
     app.users.create("test", "testtesttesttest", UserRole::User)?;
 
     // login
-    let login = json!({ "username": "test", "password": "testtesttesttest" });
+    let login = json!({ "username": "TEST", "password": "testtesttesttest" });
     let res = client.post("/api/dashboard/auth/login", login).await;
 
     res.assert_status_success();
@@ -33,7 +33,7 @@ async fn test_login() -> Result<()> {
         .await;
     res.assert_status_success();
     let json: serde_json::Value = res.json();
-    assert_eq!(json, json!({ "username": "test", "role": "user" }));
+    assert_eq!(json, json!({ "username": "test", "displayName": "test", "role": "user", "hasPassword": true }));
 
     // logout
     let res = client
@@ -112,7 +112,7 @@ async fn expired_session() -> Result<()> {
         .await;
     res.assert_status_success();
     let json: serde_json::Value = res.json();
-    assert_eq!(json, json!({ "username": "test", "role": "user" }));
+    assert_eq!(json, json!({ "username": "test", "displayName": "test", "role": "user", "hasPassword": true }));
 
     // delete the session
     app.sessions.delete(&session_id)?;
@@ -124,18 +124,25 @@ async fn expired_session() -> Result<()> {
     res.assert_status(StatusCode::UNAUTHORIZED);
 
     // a session past its expiration is rejected and its cookies are cleared
-    app.sessions.create("expired-session", "test", Timestamp::now() - SignedDuration::from_mins(1))?;
+    app.sessions.create(
+        "expired-session",
+        "test",
+        Timestamp::now() - SignedDuration::from_mins(1),
+        None,
+        None,
+        None,
+    )?;
     let res = client
         .get_with_headers(
             "/api/dashboard/auth/me",
-            vec![("cookie".to_string(), "liwan-session=expired-session; liwan-username=test".to_string())],
+            vec![("cookie".to_string(), "liwan-session=expired-session; liwan-profile=test".to_string())],
         )
         .await;
     res.assert_status(StatusCode::UNAUTHORIZED);
 
     let cookies = common::cookies(&res);
     assert!(cookies.iter().any(|cookie| cookie.name() == "liwan-session"));
-    assert!(cookies.iter().any(|cookie| cookie.name() == "liwan-username"));
+    assert!(cookies.iter().any(|cookie| cookie.name() == "liwan-profile"));
     Ok(())
 }
 
@@ -151,41 +158,47 @@ async fn authentication_cookie_boundaries() -> Result<()> {
     app.users.create("test", "testtest", UserRole::User)?;
     let cookies = common::login(&client, "test", "testtest").await;
     let session = cookies.iter().find(|cookie| cookie.name() == "liwan-session").expect("session cookie");
-    let username = cookies.iter().find(|cookie| cookie.name() == "liwan-username").expect("username cookie");
+    let profile = cookies.iter().find(|cookie| cookie.name() == "liwan-profile").expect("profile cookie");
 
     assert_eq!(session.path(), Some("/api/dashboard"));
     assert_eq!(session.http_only(), Some(true));
     assert_eq!(session.secure(), Some(true));
     assert_eq!(session.same_site(), Some(axum_extra::extract::cookie::SameSite::Strict));
     assert_eq!(session.max_age().map(|age| age.whole_seconds()), Some(24 * 60 * 60));
-    assert_eq!(username.path(), Some("/"));
-    assert!(!username.http_only().unwrap_or(false));
-    assert_eq!(username.secure(), Some(true));
-    assert_eq!(username.same_site(), Some(axum_extra::extract::cookie::SameSite::Strict));
-    assert_eq!(username.max_age().map(|age| age.whole_seconds()), Some(24 * 60 * 60));
+    assert_eq!(profile.path(), Some("/"));
+    assert!(!profile.http_only().unwrap_or(false));
+    assert_eq!(profile.secure(), Some(true));
+    assert_eq!(profile.same_site(), Some(axum_extra::extract::cookie::SameSite::Strict));
+    assert_eq!(profile.max_age().map(|age| age.whole_seconds()), Some(24 * 60 * 60));
 
     let res = client
-        .get_with_headers("/api/dashboard/auth/me", vec![("cookie".to_string(), "liwan-username=test".to_string())])
+        .get_with_headers(
+            "/api/dashboard/auth/me",
+            vec![("cookie".to_string(), format!("liwan-profile={}", profile.value()))],
+        )
         .await;
     res.assert_status(StatusCode::UNAUTHORIZED);
-    assert_eq!(common::cookies(&res).len(), 2);
+    assert!(common::cookies(&res).iter().any(|cookie| cookie.name() == "liwan-profile"));
 
     let session_id = session.value().to_string();
     let res = client
         .get_with_headers("/api/dashboard/auth/me", vec![("cookie".to_string(), format!("liwan-session={session_id}"))])
         .await;
-    res.assert_status(StatusCode::UNAUTHORIZED);
-    assert!(app.sessions.get(&session_id)?.is_none());
+    res.assert_status_success();
+    assert!(common::cookies(&res).iter().any(|cookie| cookie.name() == "liwan-profile"));
+    assert!(app.sessions.get(&session_id)?.is_some());
 
     let cookies = common::login(&client, "test", "testtest").await;
     let session = cookies.iter().find(|cookie| cookie.name() == "liwan-session").expect("session cookie");
     let res = client
         .get_with_headers(
             "/api/dashboard/auth/me",
-            vec![("cookie".to_string(), format!("liwan-session={}; liwan-username=forged", session.value()))],
+            vec![("cookie".to_string(), format!("liwan-session={}; liwan-profile=forged", session.value()))],
         )
         .await;
-    res.assert_json(&json!({ "username": "test", "role": "user" }));
+    res.assert_json(&json!({ "username": "test", "displayName": "test", "role": "user", "hasPassword": true }));
+    let refreshed = common::cookies(&res);
+    assert_eq!(refreshed.iter().find(|cookie| cookie.name() == "liwan-profile").unwrap().value(), profile.value());
 
     Ok(())
 }
@@ -204,6 +217,9 @@ async fn password_change_preserves_only_current_session() -> Result<()> {
             &other_session,
             &username.to_uppercase(),
             Timestamp::now() + SignedDuration::from_hours(24),
+            None,
+            None,
+            None,
         )?;
         let path = "/api/dashboard/auth/me/password";
 
@@ -229,6 +245,126 @@ async fn password_change_preserves_only_current_session() -> Result<()> {
         assert!(app.users.update_password(username, "reset-password", None, None)?);
         client.get_with_headers("/api/dashboard/auth/me", headers()).await.assert_status(StatusCode::UNAUTHORIZED);
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn update_own_display_name() -> Result<()> {
+    let app = common::app();
+    let (queues, _receivers) = common::events();
+    let client = common::TestClient::new(app.clone(), queues);
+    app.users.create("viewer", "viewer-password", UserRole::User)?;
+    let cookies = common::login(&client, "viewer", "viewer-password").await;
+    let headers = || vec![("cookie".into(), common::cookie_header(&cookies))];
+    let path = "/api/dashboard/auth/me/profile";
+
+    client
+        .put_with_headers(path, json!({ "displayName": "New Name" }), vec![])
+        .await
+        .assert_status(StatusCode::UNAUTHORIZED);
+    for (name, expected) in [("  Léa; A+B  ", "Léa; A+B"), ("", "viewer")] {
+        let response = client.put_with_headers(path, json!({ "displayName": name }), headers()).await;
+        response.assert_status_success();
+        let cookies = common::cookies(&response);
+        let profile = cookies.iter().find(|cookie| cookie.name() == "liwan-profile").unwrap();
+        let decoded = axum_extra::extract::cookie::Cookie::parse_encoded(format!("liwan-profile={}", profile.value()))?;
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(decoded.value())?,
+            json!({
+                "username": "viewer",
+                "displayName": expected,
+            })
+        );
+        client.get_with_headers("/api/dashboard/auth/me", headers()).await.assert_json(
+            &json!({ "username": "viewer", "displayName": expected, "role": "user", "hasPassword": true }),
+        );
+    }
+    assert!(app.users.check_login("viewer", "viewer-password")?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn delete_own_account_preserves_last_admin() -> Result<()> {
+    let app = common::app();
+    let (queues, _receivers) = common::events();
+    let client = common::TestClient::new(app.clone(), queues);
+    app.users.create("admin", "admin-password", UserRole::Admin)?;
+    app.users.create("viewer", "viewer-password", UserRole::User)?;
+    let path = "/api/dashboard/auth/me";
+    let admin = common::login(&client, "admin", "admin-password").await;
+    let viewer = common::login(&client, "viewer", "viewer-password").await;
+    let viewer_headers = || vec![("cookie".into(), common::cookie_header(&viewer))];
+    client
+        .delete_with_headers(path, vec![("cookie".into(), common::cookie_header(&admin))])
+        .await
+        .assert_status(StatusCode::CONFLICT);
+    client.delete_with_headers(path, viewer_headers()).await.assert_status_success();
+    client.get_with_headers(path, viewer_headers()).await.assert_status(StatusCode::UNAUTHORIZED);
+    assert!(app.users.get("viewer").is_err());
+    assert!(app.users.get("admin").is_ok());
+    Ok(())
+}
+
+#[tokio::test]
+async fn manage_own_sessions() -> Result<()> {
+    let app = common::app();
+    let (queues, _receivers) = common::events();
+    let client = common::TestClient::new(app.clone(), queues);
+    app.users.create("viewer", "viewer-password", UserRole::User)?;
+    app.users.create("other", "other-password", UserRole::User)?;
+    let login = client
+        .post_with_headers(
+            "/api/dashboard/auth/login",
+            json!({ "username": "viewer", "password": "viewer-password" }),
+            vec![(
+                "user-agent".into(),
+                "Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0".into(),
+            )],
+        )
+        .await;
+    login.assert_status_success();
+    let cookies = common::cookies(&login);
+    let headers = || vec![("cookie".into(), common::cookie_header(&cookies))];
+    let now = Timestamp::now();
+    let expires_at = now + SignedDuration::from_hours(1);
+    app.sessions.create("viewer-other", "VIEWER", expires_at, Some("DE"), Some("Berlin"), Some("Firefox on Linux"))?;
+    app.sessions.create("viewer-third", "viewer", expires_at + SignedDuration::from_hours(1), None, None, None)?;
+    app.sessions.create("viewer-expired", "viewer", now - SignedDuration::from_hours(1), None, None, None)?;
+    app.sessions.create("another-user", "other", expires_at, None, None, None)?;
+
+    let path = "/api/dashboard/auth/me/sessions";
+    client.get_with_headers(path, vec![]).await.assert_status(StatusCode::UNAUTHORIZED);
+    let response = client.get_with_headers(path, headers()).await;
+    response.assert_status_success();
+    assert_eq!(response.headers()[http::header::CACHE_CONTROL], "private, no-store");
+    let sessions: Vec<serde_json::Value> = response.json();
+    assert_eq!(sessions.len(), 3);
+    assert_eq!(sessions[0]["current"], true);
+    assert_eq!(sessions[0]["device"], "Firefox on Linux");
+    let public_id = blake3::hash(b"viewer-other").to_hex().to_string();
+    let other = sessions.iter().find(|session| session["id"] == public_id).unwrap();
+    assert_eq!(other["country"], "DE");
+    assert_eq!(other["city"], "Berlin");
+    assert_eq!(other["device"], "Firefox on Linux");
+    assert!(other["lastUsedAt"].as_str().unwrap().parse::<Timestamp>()? >= now);
+    assert!(
+        !response
+            .json::<serde_json::Value>()
+            .to_string()
+            .contains(cookies.iter().find(|cookie| cookie.name() == "liwan-session").unwrap().value())
+    );
+
+    let current = sessions[0]["id"].as_str().unwrap();
+    client.delete_with_headers(&format!("{path}/{public_id}"), vec![]).await.assert_status(StatusCode::UNAUTHORIZED);
+    let other_user = blake3::hash(b"another-user").to_hex();
+    for id in [current, other_user.as_str()] {
+        client.delete_with_headers(&format!("{path}/{id}"), headers()).await.assert_status(StatusCode::NOT_FOUND);
+    }
+    client.delete_with_headers(&format!("{path}/{public_id}"), headers()).await.assert_status_success();
+    assert!(app.sessions.get("viewer-other")?.is_none());
+    assert!(app.sessions.get("viewer-third")?.is_some());
+
+    assert!(app.sessions.get("another-user")?.is_some());
     Ok(())
 }
 

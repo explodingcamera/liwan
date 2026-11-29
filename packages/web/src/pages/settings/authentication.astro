@@ -1,8 +1,11 @@
 ---
 import { AuthenticationSettingsPage } from "@/components/settings/auth";
+import PageFallback from "@/components/ui/page-fallback.astro";
 import Settings from "@/layouts/settings.astro";
 ---
 
-<Settings title="Authentication">
-  <AuthenticationSettingsPage client:load />
+<Settings title="Authentication" splitCards>
+  <AuthenticationSettingsPage client:only="react">
+    <PageFallback slot="fallback" />
+  </AuthenticationSettingsPage>
 </Settings>

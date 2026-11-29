@@ -1,8 +1,11 @@
 ---
 import { ApiKeys } from "@/components/settings/api-keys";
+import PageFallback from "@/components/ui/page-fallback.astro";
 import Settings from "@/layouts/settings.astro";
 ---
 
 <Settings title="API Keys">
-  <ApiKeys client:load />
+  <ApiKeys client:only="react">
+    <PageFallback slot="fallback" />
+  </ApiKeys>
 </Settings>

@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 
 import { api } from "@/api/client";
+import { projectQuery, projectsQuery } from "@/api/projects";
 import { queryClient, useQuery } from "@/api/query";
 import type { DateRange } from "@/api/ranges";
-import { createToast } from "@/components/ui/toast";
+import { apiKeysQuery, entitiesQuery, meQuery, teamsQuery, usersQuery } from "@/api/settings";
 import type { Dimension, DimensionFilter, GraphInterval, Metric, ProjectResponse } from "@/constants";
 import {
 	type ComparisonRange,
@@ -19,43 +20,33 @@ const numericCollator = new Intl.Collator(undefined, { numeric: true });
 const getStatusCode = (error: unknown) => (error as { status?: number } | undefined)?.status;
 
 export const useMe = () => {
-	const { data, isLoading, error } = useQuery({
-		queryKey: ["me"],
-		staleTime: 5 * 60_000,
+	const { data, isLoading, error, refetch } = useQuery({
+		...meQuery,
 		refetchOnMount: false,
-		retry: false,
-		queryFn: () => api["/api/dashboard/auth/me"].get().json(),
 	});
-
-	const [mounted, setMounted] = useState(false);
-	useEffect(() => {
-		setMounted(true);
-	}, []);
 
 	const authError = getStatusCode(error) === 401;
 	return {
 		role: data?.role,
 		username: data?.username,
-		isLoading: isLoading || !mounted,
+		displayName: data?.displayName,
+		hasPassword: data?.hasPassword,
+		refetch,
+		isLoading,
 		authError,
 	};
 };
 
 export const useProjects = () => {
-	const { data, isLoading, error } = useQuery({
-		queryKey: ["projects"],
-		queryFn: () => api["/api/dashboard/projects"].get().json(),
-	});
+	const { data, isPending, error, isLoadingError } = useQuery(projectsQuery);
 
-	return { projects: data?.projects ?? [], isLoading, error };
+	return { projects: data?.projects ?? [], isLoading: isPending, error, isLoadingError };
 };
 
 export const useProject = (projectId?: string) => {
 	const { data, isLoading, error } = useQuery({
 		enabled: projectId !== undefined,
-		queryKey: ["project", projectId],
-		queryFn: () =>
-			api["/api/dashboard/project/{project_id}"].get({ params: { project_id: projectId as string } }).json(),
+		...projectQuery(projectId ?? ""),
 	});
 
 	return {
@@ -125,46 +116,27 @@ export const useCustomEvents = ({
 };
 
 export const useEntities = () => {
-	const { data, isLoading, error } = useQuery({
-		queryKey: ["entities"],
-		refetchOnMount: true,
-		retry: false,
-		queryFn: () => api["/api/dashboard/entities"].get().json(),
-	});
+	const { data, isPending, error, isLoadingError } = useQuery(entitiesQuery);
 
 	const authError = getStatusCode(error) === 401;
-	return { entities: data?.entities ?? [], isLoading, error, authError };
+	return { entities: data?.entities ?? [], isLoading: isPending, error, authError, isLoadingError };
 };
 
 export const useUsers = () => {
-	const { data, isLoading, error } = useQuery({
-		queryKey: ["users"],
-		refetchOnMount: true,
-		retry: false,
-		queryFn: () => api["/api/dashboard/users"].get().json(),
-	});
+	const { data, isPending, error, isLoadingError } = useQuery(usersQuery);
 
 	const authError = getStatusCode(error) === 401;
-	return { users: data?.users ?? [], isLoading, error, authError };
+	return { users: data?.users ?? [], isLoading: isPending, error, authError, isLoadingError };
 };
 
 export const useTeams = () => {
-	const { data, isLoading, error } = useQuery({
-		queryKey: ["teams"],
-		queryFn: () => api["/api/dashboard/teams"].get().json(),
-	});
-	return { teams: data?.teams ?? [], isLoading, error };
+	const { data, isPending, error, isLoadingError } = useQuery(teamsQuery);
+	return { teams: data?.teams ?? [], isLoading: isPending, error, isLoadingError };
 };
 
 export const useApiKeys = () => {
-	const { data, isLoading, error } = useQuery({
-		queryKey: ["api_keys"],
-		queryFn: () => api["/api/dashboard/api-keys"].get().json(),
-	});
-	useEffect(() => {
-		if (error) createToast("Failed to load API keys", "error");
-	}, [error]);
-	return { keys: data?.keys ?? [], isLoading, error };
+	const { data, isPending, isLoadingError } = useQuery(apiKeysQuery);
+	return { keys: data?.keys ?? [], isLoading: isPending, isLoadingError };
 };
 
 export const useDimension = ({
@@ -176,11 +148,13 @@ export const useDimension = ({
 	eventName = "pageview",
 	propertyKey,
 	comparisonRange,
+	enabled = true,
 }: {
 	project: ProjectResponse;
 	dimension: Dimension;
 	propertyKey?: string;
 	comparisonRange?: ComparisonRange;
+	enabled?: boolean;
 	metric: Metric;
 	filters: DimensionFilter[];
 	range: DateRange;
@@ -191,7 +165,8 @@ export const useDimension = ({
 	isLoading: boolean;
 	error: unknown;
 } => {
-	const { data, isFetching, isLoading, isPlaceholderData, error } = useQuery({
+	const { data, isFetching, isPending, isPlaceholderData, error } = useQuery({
+		enabled,
 		placeholderData: (prev, previousQuery) => {
 			const key = previousQuery?.queryKey;
 			if (
@@ -248,8 +223,8 @@ export const useDimension = ({
 				(metric === "bounce_rate" ? (a.value ?? 0) - (b.value ?? 0) : (b.value ?? 0) - (a.value ?? 0)) ||
 				numericCollator.compare(a.dimensionValue, b.dimensionValue),
 		);
-		return { data: sortedData, biggest, isLoading: isLoading || (isFetching && isPlaceholderData), error };
-	}, [data, isFetching, isLoading, isPlaceholderData, error, metric]);
+		return { data: sortedData, biggest, isLoading: isPending || (isFetching && isPlaceholderData), error };
+	}, [data, isFetching, isPending, isPlaceholderData, error, metric]);
 };
 export const useProjectGraph = ({
 	projectId,
@@ -430,8 +405,12 @@ export const useProjectStats = ({
 	};
 };
 
-export const invalidateProjects = () => queryClient.invalidateQueries({ queryKey: ["projects"] });
-export const invalidateEntities = () => queryClient.invalidateQueries({ queryKey: ["entities"] });
-export const invalidateUsers = () => queryClient.invalidateQueries({ queryKey: ["users"] });
-export const invalidateTeams = () => queryClient.invalidateQueries({ queryKey: ["teams"] });
-export const invalidateApiKeys = () => queryClient.invalidateQueries({ queryKey: ["api_keys"] });
+export const invalidateProjects = () =>
+	Promise.all([
+		queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey }),
+		queryClient.invalidateQueries({ queryKey: ["project"] }),
+	]);
+export const invalidateEntities = () => queryClient.invalidateQueries({ queryKey: entitiesQuery.queryKey });
+export const invalidateUsers = () => queryClient.invalidateQueries({ queryKey: usersQuery.queryKey });
+export const invalidateTeams = () => queryClient.invalidateQueries({ queryKey: teamsQuery.queryKey });
+export const invalidateApiKeys = () => queryClient.invalidateQueries({ queryKey: apiKeysQuery.queryKey });

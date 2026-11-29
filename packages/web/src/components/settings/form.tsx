@@ -48,7 +48,7 @@ export const SettingsHeader = ({
 			<h1>{title}</h1>
 		</div>
 		{saveForm && (
-			<button type="submit" form={saveForm} className={`${styles.saveButton} button-primary`}>
+			<button type="submit" form={saveForm} className={`${styles.saveButton} button-secondary`}>
 				Save
 			</button>
 		)}

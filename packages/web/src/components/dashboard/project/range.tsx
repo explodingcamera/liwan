@@ -20,6 +20,7 @@ export const SelectRange = ({
 	onSelect,
 	range,
 	projectId,
+	loadAllTime = true,
 	comparison,
 	onCompare,
 	disabled = false,
@@ -27,6 +28,7 @@ export const SelectRange = ({
 	onSelect: (range: DateRange) => void;
 	range: DateRange;
 	projectId?: string;
+	loadAllTime?: boolean;
 	comparison?: Comparison;
 	onCompare?: (comparison: Comparison) => void;
 	disabled?: boolean;
@@ -66,7 +68,7 @@ export const SelectRange = ({
 
 	const allTime = useQuery({
 		queryKey: ["allTime", projectId],
-		enabled: !!projectId,
+		enabled: !!projectId && loadAllTime,
 		staleTime: 7 * 24 * 60 * 60 * 1000,
 		queryFn: () =>
 			api["/api/dashboard/project/{project_id}/earliest"].get({ params: { project_id: projectId || "" } }).json(),

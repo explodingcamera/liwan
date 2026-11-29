@@ -1,5 +1,6 @@
 ---
 import { CreateEntity, EntitiesTable } from "@/components/settings/entities";
+import PageFallback from "@/components/ui/page-fallback.astro";
 import Settings from "@/layouts/settings.astro";
 ---
 
@@ -11,5 +12,7 @@ import Settings from "@/layouts/settings.astro";
   <p class="description">
     Entities identify each website or application sending analytics events.
   </p>
-  <EntitiesTable client:load />
+  <EntitiesTable client:only="react">
+    <PageFallback slot="fallback" />
+  </EntitiesTable>
 </Settings>

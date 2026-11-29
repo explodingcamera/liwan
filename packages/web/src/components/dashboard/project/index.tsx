@@ -3,7 +3,9 @@ import styles from "./index.module.css";
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 
+import { projectIdFromPath } from "@/api/projects";
 import { DateRange } from "@/api/ranges";
+import { basePath } from "@/config";
 import type { Dimension, DimensionFilter, DimensionTableRow, Metric, ProjectResponse } from "@/constants";
 import { dimensions, eventMetricName, metrics } from "@/constants";
 import { useCurrentVisitors, useDimension, useProject, useProjectGraph, useProjectStats } from "@/hooks/api";
@@ -27,6 +29,7 @@ export type ProjectQuery = {
 	filters: DimensionFilter[];
 	eventName: string;
 	comparisonRange?: ComparisonRange;
+	enabled: boolean;
 };
 
 /** Reserve the dashboard layout before the project loads. */
@@ -107,7 +110,7 @@ export const getDimensionFilter = (dimension: Dimension, value: string, property
 
 export const Project = () => {
 	const [projectId] = useState(() =>
-		typeof window === "undefined" ? undefined : window.location.pathname.split("/").pop(),
+		typeof window === "undefined" ? undefined : projectIdFromPath(window.location.pathname.slice(basePath.length)),
 	);
 	const [filters, setFilters] = useState<DimensionFilter[]>([]);
 	const [eventName, setEventName] = useState("pageview");
@@ -117,7 +120,7 @@ export const Project = () => {
 	const [comparison, setComparison] = useState<Comparison>({ mode: "off" });
 	const comparisonRange = getComparisonRange(range, comparison);
 
-	const { project, notFound } = useProject(projectId);
+	const { project, notFound, error } = useProject(projectId);
 	const [fadeTitle] = useState(() => project === undefined);
 	const visibleMetrics: Metric[] = useMemo(
 		() =>
@@ -140,6 +143,32 @@ export const Project = () => {
 		[filters, project?.hiddenDimensions, eventName],
 	);
 	const {
+		stats,
+		isLoading: statsLoading,
+		isUpdating: statsUpdating,
+		isError: statsError,
+	} = useProjectStats({
+		projectId,
+		range,
+		filters: visibleFilters,
+		eventName,
+		enabled: Boolean(activeMetric),
+		comparisonRange,
+	});
+	const [secondaryReportsStarted, setSecondaryReportsStarted] = useState(false);
+	const enableSecondaryReports = secondaryReportsStarted || !activeMetric || stats !== undefined || statsError;
+	useEffect(() => {
+		if (!project || secondaryReportsStarted) return;
+		if (enableSecondaryReports) {
+			setSecondaryReportsStarted(true);
+			return;
+		}
+		// Give the summary a head start without making slower summaries block other reports.
+		const timer = window.setTimeout(() => setSecondaryReportsStarted(true), 350);
+		return () => window.clearTimeout(timer);
+	}, [project, secondaryReportsStarted, enableSecondaryReports]);
+
+	const {
 		graph,
 		availableIntervals,
 		comparisonGraph,
@@ -156,23 +185,11 @@ export const Project = () => {
 		range,
 		filters: visibleFilters,
 		eventName,
-		enabled: Boolean(activeMetric),
+		enabled: Boolean(activeMetric) && enableSecondaryReports,
 		interval,
 		comparisonRange,
 	});
-	const {
-		stats,
-		isLoading: statsLoading,
-		isUpdating: statsUpdating,
-	} = useProjectStats({
-		projectId,
-		range,
-		filters: visibleFilters,
-		eventName,
-		enabled: Boolean(activeMetric),
-		comparisonRange,
-	});
-	const { data: live } = useCurrentVisitors(projectId);
+	const { data: live } = useCurrentVisitors(project?.id, { enabled: enableSecondaryReports });
 	const projectName = project?.displayName;
 	const currentVisitors = live?.count ?? 0;
 	useEffect(() => {
@@ -189,8 +206,9 @@ export const Project = () => {
 			filters: visibleFilters,
 			eventName,
 			comparisonRange,
+			enabled: enableSecondaryReports,
 		}),
-		[project, reportMetric, range, visibleFilters, eventName, comparisonRange],
+		[project, reportMetric, range, visibleFilters, eventName, comparisonRange, enableSecondaryReports],
 	);
 
 	useEffect(() => {
@@ -232,6 +250,7 @@ export const Project = () => {
 	if (notFound) {
 		return <div className={styles.notFound}>Project not found</div>;
 	}
+	if (!project && error) return <div className={styles.notFound}>Could not load project</div>;
 
 	if (!project) return <ProjectLoading range={range} />;
 	const visibleDimensions = (items: Dimension[]) =>
@@ -259,8 +278,8 @@ export const Project = () => {
 				<div className={styles.projectHeader}>
 					<ProjectHeader
 						project={project}
-						liveCount={live?.count}
 						fadeTitle={fadeTitle}
+						liveCount={live?.count}
 						filters={visibleFilters}
 						onSelectPage={(row) => onSelectDimRow(row, "url")}
 					/>
@@ -268,6 +287,7 @@ export const Project = () => {
 						onSelect={setRange}
 						range={range}
 						projectId={project.id}
+						loadAllTime={enableSecondaryReports}
 						comparison={comparison}
 						onCompare={setComparison}
 					/>
@@ -308,7 +328,7 @@ export const Project = () => {
 							onSelectRange={selectGraphRange}
 							onUndoRange={undoGraphRange}
 							availableIntervals={availableIntervals}
-							isLoading={graphLoading}
+							isLoading={graphLoading || (!enableSecondaryReports && !graph)}
 							isUpdating={graphUpdating}
 							hasError={graphError}
 						/>

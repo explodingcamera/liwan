@@ -61,8 +61,10 @@ const projectTabs = [
 ] as const satisfies readonly { value: ProjectTab; label: string }[];
 
 export const ProjectsTable = () => {
-	const { projects, isLoading } = useProjects();
+	const { projects, isLoading, isLoadingError } = useProjects();
 	const { role } = useMe();
+
+	if (isLoadingError) return <p>Could not load projects.</p>;
 
 	const columns: Column<(typeof projects)[number]>[] = [
 		{
@@ -110,14 +112,8 @@ export const ProjectsTable = () => {
 };
 
 export const ProjectSettingsPage = ({ projectId }: { projectId: string }) => {
-	const [resolvedProjectId, setResolvedProjectId] = useState<string>();
-
-	useEffect(() => {
-		setResolvedProjectId(getSettingsPathId("/settings/projects/") || projectId);
-	}, [projectId]);
-
-	if (!resolvedProjectId) return <LoadingSpinner />;
-	return <ProjectSettingsContent projectId={resolvedProjectId} />;
+	const id = getSettingsPathId("/settings/projects/") || projectId;
+	return <ProjectSettingsContent key={id} projectId={id} />;
 };
 
 const ProjectSettingsContent = ({ projectId }: { projectId: string }) => {
@@ -187,7 +183,10 @@ const ProjectSettingsContent = ({ projectId }: { projectId: string }) => {
 				params: { project_id: project.id },
 				json: next,
 			})
-			.then(() => createToast("Project display updated", "success"))
+			.then(() => {
+				invalidateProjects();
+				createToast("Project display updated", "success");
+			})
 			.catch(() => createToast("Failed to update project display", "error"));
 	};
 
@@ -235,7 +234,7 @@ const ProjectSettingsContent = ({ projectId }: { projectId: string }) => {
 			<SettingsTabs value={tab} onValueChange={setTab} tabs={projectTabs}>
 				<SettingsPanel value="general" className={styles.detailPanel}>
 					<SettingsField
-						label="Project name *"
+						label="Project name*"
 						description="Identifies this project in the dashboard."
 						name="displayName"
 					>

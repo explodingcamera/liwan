@@ -101,3 +101,19 @@
   border-color: var(--focus);
   box-shadow: var(--field-focus-ring);
 }
+
+/* Show the old snapshot until React replaces the fallback or the wait expires. */
+html:has(main [data-page-fallback], main .settings:not([data-role]))::view-transition-old(*) {
+  animation: hold-page 350ms;
+}
+
+html:has(main [data-page-fallback], main .settings:not([data-role]))::view-transition-new(*) {
+  opacity: 0;
+}
+
+@keyframes hold-page {
+  from,
+  to {
+    opacity: 1;
+  }
+}
