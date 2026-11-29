@@ -1,10 +1,10 @@
 import styles from "../settings.module.css";
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 
-import { api } from "@/api";
+import { api, queryClient, useMutation, useQuery } from "@/api";
 import { LoadingSpinner } from "@/components/ui/loading";
-import { Snippet } from "@/components/ui/snippet";
+import { CopyButton, Snippet } from "@/components/ui/snippet";
 import type { Column } from "@/components/ui/table";
 import { Table } from "@/components/ui/table";
 import { createToast } from "@/components/ui/toast";
@@ -21,12 +21,14 @@ import {
 	VisitorModeSelect,
 } from "../filters";
 import {
+	CopyableSettingsField,
 	getSettingsPathId,
 	SettingsField,
 	SettingsFieldset,
 	SettingsForm,
 	SettingsHeader,
 	SettingsLink,
+	SettingsLoadError,
 	SettingsPanel,
 	SettingsTabs,
 } from "../form";
@@ -44,49 +46,11 @@ const entityTabs = [
 	{ value: "filters", label: "Filters" },
 ] as const satisfies readonly { value: EntityTab; label: string }[];
 
-const EntityId = ({ id }: { id: string }) => (
-	<button
-		type="button"
-		className={styles.entityId}
-		onClick={async () => {
-			try {
-				if (!navigator.clipboard) throw new Error("Clipboard unavailable");
-				await navigator.clipboard.writeText(id);
-				createToast("Entity ID copied to clipboard", "info");
-			} catch {
-				const input = document.createElement("textarea");
-				input.value = id;
-				input.style.position = "fixed";
-				input.style.opacity = "0";
-				document.body.append(input);
-				input.select();
-				let copied = false;
-				try {
-					copied = document.execCommand("copy");
-				} catch {
-					// Clipboard access may be blocked by the browser.
-				} finally {
-					input.remove();
-				}
-				createToast(
-					copied ? "Entity ID copied to clipboard" : "Failed to copy entity ID to clipboard",
-					copied ? "info" : "error",
-				);
-			}
-		}}
-	>
-		{id}
-	</button>
-);
-
 export const EntitiesTable = () => {
-	const { entities, isLoading, authError, isLoadingError } = useEntities();
+	const { entities, isLoading, error, isLoadingError } = useEntities();
 	const { role } = useMe();
 
-	if (authError) {
-		return "You don't have permission to view this page.";
-	}
-	if (isLoadingError) return <p>Could not load entities.</p>;
+	if (isLoadingError) return <SettingsLoadError error={error} resource="entities" />;
 
 	const columns: Column<(typeof entities)[number]>[] = [
 		{
@@ -99,7 +63,11 @@ export const EntitiesTable = () => {
 		{
 			id: "id",
 			header: "ID",
-			render: (row) => <EntityId id={row.id} />,
+			render: (row) => (
+				<CopyButton value={row.id} label="Entity ID" className={styles.entityId}>
+					{row.id}
+				</CopyButton>
+			),
 			nowrap: true,
 		},
 		{
@@ -140,13 +108,37 @@ export const EntitySettingsPage = ({ entityId }: { entityId: string }) => {
 };
 
 const EntitySettingsContent = ({ entityId }: { entityId: string }) => {
-	const { entities, isLoading, authError } = useEntities();
+	const { entities, isLoading, error, isLoadingError } = useEntities();
 	const { projects } = useProjects();
 	const entity = entities.find((entity) => entity.id === entityId);
 	const [tab, setTab] = useState<EntityTab>("general");
-	const [form, setForm] = useState({ displayName: "", selectedProjects: [] as Tag[] });
-	const { displayName, selectedProjects } = form;
-	const [settings, setSettings] = useState<EntityCollectionSettings>();
+	const [nameDraft, setNameDraft] = useState<string>();
+	const collectionQueryKey = ["entity-collection-settings", entityId];
+	const collectionSettings = useQuery({
+		queryKey: collectionQueryKey,
+		enabled: !!entity,
+		queryFn: async () =>
+			(await api["/api/dashboard/entity/{entity_id}/settings"].get({ params: { entity_id: entityId } }).json())
+				.settings,
+	});
+	const updateEntity = useMutation({
+		scope: { id: `entity:${entityId}` },
+		mutationFn: api["/api/dashboard/entity/{entity_id}"].put,
+		onSuccess: () => createToast("Entity updated", "success"),
+		onError: () => createToast("Failed to update entity", "error"),
+		onSettled: invalidateEntities,
+	});
+	const updateCollection = useMutation({
+		scope: { id: `entity-collection:${entityId}` },
+		mutationFn: ({ settings }: { settings: EntityCollectionSettings; section: EntitySettingsSection }) =>
+			api["/api/dashboard/entity/{entity_id}/settings"].put({ params: { entity_id: entityId }, json: settings }),
+		onSuccess: (_, { section }) => createToast(`Entity ${section} updated`, "success"),
+		onError: (_, { section }) => createToast(`Failed to update entity ${section}`, "error"),
+		onSettled: () => queryClient.invalidateQueries({ queryKey: collectionQueryKey }),
+	});
+	const pending = updateEntity.isPending ? updateEntity.variables?.json : undefined;
+	const displayName = pending?.displayName ?? entity?.displayName ?? "";
+	const settings = updateCollection.isPending ? updateCollection.variables?.settings : collectionSettings.data;
 
 	const projectTags = useMemo(
 		() =>
@@ -157,83 +149,51 @@ const EntitySettingsContent = ({ entityId }: { entityId: string }) => {
 		[projects],
 	);
 
-	useEffect(() => {
-		if (!entity) return;
-		setForm({
-			displayName: entity.displayName,
-			selectedProjects: entity.projects.map((project) => ({
-				value: project.id,
-				label: project.displayName,
-			})),
-		});
-		api["/api/dashboard/entity/{entity_id}/settings"]
-			.get({ params: { entity_id: entity.id } })
-			.json()
-			.then((res) => setSettings(res.settings))
-			.catch(() => createToast("Failed to load entity settings", "error"));
-	}, [entity]);
+	const selectedProjects = pending?.projects
+		? pending.projects.map((id) => projectTags.find((tag) => tag.value === id) ?? { value: id, label: id })
+		: (entity?.projects.map((project) => ({ value: project.id, label: project.displayName })) ?? []);
 
 	const saveEntity = (nextDisplayName: string, nextProjects: Tag[]) => {
 		if (!entity) return;
-		api["/api/dashboard/entity/{entity_id}"]
-			.put({
-				params: { entity_id: entity.id },
-				json: {
-					displayName: nextDisplayName,
-					projects: nextProjects.map((tag) => String(tag.value)),
-				},
-			})
-			.then(() => {
-				invalidateEntities();
-				createToast("Entity updated", "success");
-			})
-			.catch(() => createToast("Failed to update entity", "error"));
-	};
-
-	const saveEntitySettings = (next: EntityCollectionSettings, section: EntitySettingsSection = "collection") => {
-		if (!entity) return;
-		const label = section === "filters" ? "filters" : "collection";
-		setSettings(next);
-		api["/api/dashboard/entity/{entity_id}/settings"]
-			.put({
-				params: { entity_id: entity.id },
-				json: next,
-			})
-			.then(() => createToast(`Entity ${label} updated`, "success"))
-			.catch(() => createToast(`Failed to update entity ${label}`, "error"));
+		updateEntity.mutate({
+			params: { entity_id: entity.id },
+			json: { displayName: nextDisplayName, projects: nextProjects.map((tag) => tag.value) },
+		});
 	};
 
 	const saveCollectionSettings = (
 		patch: Partial<EntityCollectionSettings>,
 		section: EntitySettingsSection = "collection",
 	) => {
-		if (!entity || !settings) return;
-		saveEntitySettings({ ...settings, entityId: entity.id, ...patch }, section);
+		if (!settings) return;
+		updateCollection.mutate({ settings: { ...settings, ...patch }, section });
 	};
 
-	if (authError) return <p>You don't have permission to view this page.</p>;
+	if (isLoadingError) return <SettingsLoadError error={error} resource="entity settings" />;
 	if (isLoading) return <LoadingSpinner />;
 	if (!entity) return <p>Entity not found.</p>;
 
 	return (
 		<SettingsForm>
 			<SettingsHeader
-				title={displayName || entity.displayName}
+				title={nameDraft || displayName}
 				backHref={appPath("/settings/entities")}
 				backLabel="Back to entities"
 			/>
 			<SettingsTabs value={tab} onValueChange={setTab} tabs={entityTabs}>
 				<SettingsPanel value="general" className={styles.detailPanel}>
-					<SettingsField label="Entity name*" description="Identifies this entity in the dashboard." name="displayName">
+					<CopyableSettingsField label="Entity ID" value={entity.id} />
+					<SettingsField label="Entity name" name="displayName">
 						<input
-							required
 							name="displayName"
 							type="text"
-							value={displayName}
-							onChange={(event) => setForm({ ...form, displayName: event.currentTarget.value })}
+							value={nameDraft ?? displayName}
+							onChange={(event) => setNameDraft(event.currentTarget.value)}
 							onBlur={(event) => {
-								if (event.currentTarget.value !== entity.displayName) {
-									saveEntity(event.currentTarget.value, selectedProjects);
+								const name = event.currentTarget.value.trim() || entity.id;
+								setNameDraft(undefined);
+								if (name !== displayName) {
+									saveEntity(name, selectedProjects);
 								}
 							}}
 							autoComplete="off"
@@ -249,12 +209,10 @@ const EntitySettingsContent = ({ entityId }: { entityId: string }) => {
 						suggestions={projectTags}
 						onAdd={(tag) => {
 							const next = [...selectedProjects, tag];
-							setForm({ ...form, selectedProjects: next });
 							saveEntity(displayName, next);
 						}}
 						onDelete={(i) => {
 							const next = selectedProjects.filter((_, index) => index !== i);
-							setForm({ ...form, selectedProjects: next });
 							saveEntity(displayName, next);
 						}}
 					/>
@@ -278,6 +236,15 @@ const EntitySettingsContent = ({ entityId }: { entityId: string }) => {
 						/>
 					</div>
 				</SettingsPanel>
+				{!settings && (
+					<SettingsPanel value={tab === "filters" ? "filters" : "collection"}>
+						{collectionSettings.isLoadingError ? (
+							<SettingsLoadError error={collectionSettings.error} resource="entity settings" />
+						) : (
+							<LoadingSpinner />
+						)}
+					</SettingsPanel>
+				)}
 				{settings && (
 					<>
 						<SettingsPanel value="collection">

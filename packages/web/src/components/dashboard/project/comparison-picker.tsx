@@ -100,7 +100,6 @@ export const SelectComparison = ({
 				className={styles.comparisonDialog}
 				open={customOpen}
 				onOpenChange={setCustomOpen}
-				autoOverflow
 			>
 				<DatePickerRange
 					startOnly

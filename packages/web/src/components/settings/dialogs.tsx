@@ -1,12 +1,53 @@
 import type { ReactElement, SubmitEvent } from "react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
+import { RefreshCwIcon } from "lucide-react";
 
 import { api, useMutation } from "@/api";
 import { Dialog } from "@/components/ui/dialog";
+import { IconButton } from "@/components/ui/icon-button";
+import { Input } from "@/components/ui/input";
 import { createToast } from "@/components/ui/toast";
 import { invalidateEntities, invalidateProjects, invalidateTeams, invalidateUsers } from "@/hooks/api";
+import { SettingsField } from "./form";
 
 const toTitleCase = (str: string) => str[0].toUpperCase() + str.slice(1);
+
+const generateId = () => crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, "0");
+
+export const CreateIdField = ({ type }: { type: "project" | "entity" }) => {
+	const [id, setId] = useState(generateId);
+	const label = `${toTitleCase(type)} ID`;
+
+	return (
+		<SettingsField
+			label={`${label}*`}
+			description={
+				type === "project"
+					? "Used in dashboard URLs, cannot be changed later."
+					: "Used in the tracking snippet, cannot be changed later."
+			}
+		>
+			<Input
+				required
+				pattern="(?![.]{1,2}$)[A-Za-z0-9_.\-]{1,40}"
+				name="id"
+				type="text"
+				placeholder={type === "project" ? "my-project" : "my-website"}
+				autoComplete="off"
+				value={id}
+				onChange={(event) => setId(event.currentTarget.value)}
+				action={
+					<IconButton
+						icon={RefreshCwIcon}
+						iconSize={16}
+						label={`Generate ${type} ID`}
+						onClick={() => setId(generateId())}
+					/>
+				}
+			/>
+		</SettingsField>
+	);
+};
 
 export const DeleteDialog = ({
 	id,
@@ -39,7 +80,7 @@ export const DeleteDialog = ({
 		team: (id: string) => api["/api/dashboard/team/{team_id}"].delete({ params: { team_id: id } }),
 	} as const;
 
-	const { mutate } = useMutation({
+	const { mutate, isPending } = useMutation({
 		mutationFn: () => endpoints[type](id),
 		onSuccess: () => {
 			closeRef?.current?.click();
@@ -82,7 +123,7 @@ export const DeleteDialog = ({
 					<Dialog.Close className="button-secondary" ref={closeRef}>
 						Cancel
 					</Dialog.Close>
-					<button type="submit" className="button-danger">
+					<button type="submit" className="button-danger" disabled={isPending}>
 						Delete {type}
 					</button>
 				</div>

@@ -10,7 +10,7 @@ import { LoadingSpinner } from "@/components/ui/loading";
 import { createToast } from "@/components/ui/toast";
 import type { CollectionSettings } from "@/constants";
 import { DocsLink, FiltersEditor, GeoSelect, RetentionSelect, VisitorModeSelect } from "../filters";
-import { SettingsField, SettingsForm, SettingsPanel, SettingsSwitch, SettingsTabs } from "../form";
+import { SettingsField, SettingsForm, SettingsLoadError, SettingsPanel, SettingsSwitch, SettingsTabs } from "../form";
 
 type CollectionTab = (typeof collectionTabs)[number];
 
@@ -24,13 +24,13 @@ const collectionTabItems = collectionTabs.map((value) => ({
 }));
 
 export const CollectionSettingsPage = () => {
-	const { data: settings, isPending, isLoadingError } = useQuery(collectionQuery);
+	const { data: settings, isPending, error, isLoadingError } = useQuery(collectionQuery);
 	const [tab, setTab] = useState<CollectionTab>("tracking");
 	const [pruneResult, setPruneResult] = useState<string>();
 	const [pruneResultOpen, setPruneResultOpen] = useState(false);
 
 	if (isPending) return <LoadingSpinner />;
-	if (isLoadingError) return <p>Could not load collection settings.</p>;
+	if (isLoadingError) return <SettingsLoadError error={error} resource="collection settings" />;
 
 	const saveSettings = (next: CollectionSettings) => {
 		queryClient.setQueryData(collectionQuery.queryKey, next);

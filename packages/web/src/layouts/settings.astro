@@ -118,12 +118,12 @@ const groups = [
       settings.dataset.role = role;
     } catch (error) {
       if (!settings.isConnected) return;
-      if ((error as { status?: number }).status === 401) {
+      if (error && typeof error === "object" && "status" in error && error.status === 401) {
         const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}`;
         window.location.replace(appPath(`/login?${new URLSearchParams({ returnTo })}`));
         return;
       }
-      settings.querySelector<HTMLElement>(".content")!.textContent = "Failed to load account. Refresh to try again.";
+      settings.querySelector<HTMLElement>(".content")!.textContent = "Could not load your account. Refresh to try again.";
       settings.dataset.role = "user";
     }
   });

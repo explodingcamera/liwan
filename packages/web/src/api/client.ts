@@ -34,8 +34,9 @@ const request = async (path: string, method: string, { params, query, json }: Re
 		window.dispatchEvent(new Event("liwan:profile-change"));
 	}
 	if (!res.ok) {
-		const body = await res.json().catch(() => Promise.reject({ status: res.status, message: res.statusText }));
-		return Promise.reject({ status: res.status, message: body?.message ?? res.statusText });
+		const body = await res.json().catch(() => undefined);
+		const message = typeof body?.message === "string" && body.message.trim() ? body.message : res.statusText;
+		return Promise.reject({ status: res.status, message: message || `Request failed (${res.status})` });
 	}
 	return res;
 };

@@ -24,7 +24,8 @@ Since this is not a library, this changelog focuses on the changes that are rele
 
 ### Features
 
-- Compare any dashboard date range with the previous period, last week, last year, or a custom start date. See the comparison in graphs, summary metrics, and breakdowns.
+- Added Display Name changes, session management and account deletion to the settings
+- Dashboard date range can now be compared with the previous period, last week, last year, or a custom start date. See the comparison in graphs, summary metrics, and breakdowns.
 - Added per-page live visitor counts breakdowns
 - Added pagination to Dashboard report cards
 - Improved the dashboard layout and world map, including map zooming and panning.
@@ -35,6 +36,7 @@ Since this is not a library, this changelog focuses on the changes that are rele
 
 ### Bug Fixes
 
+- Reduced loading flashes when opening settings and project dashboards.
 - Improved session and visit duration calculations, including when pageviews share a timestamp.
 - Fixed custom property presence filters for events with no properties.
 - Improved handling of daylight saving transitions in dashboard graphs and daily visitor grouping.

@@ -17,10 +17,14 @@
   margin-bottom: 0;
   font-size: var(--font-size-md);
 
+  thead tr,
+  tbody tr:not(:last-child) {
+    border-bottom: 1px solid var(--border);
+  }
+
   th,
   td {
     padding: 0.5rem 0.65rem;
-    border-bottom: 1px solid var(--border);
     text-align: left;
     vertical-align: middle;
   }

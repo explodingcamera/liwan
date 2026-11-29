@@ -11,20 +11,24 @@ import { appPath } from "@/config";
 import { invalidateTeams, invalidateUsers, useTeams, useUsers } from "@/hooks/api";
 import { getUsername } from "@/utils";
 import { DeleteDialog } from "../dialogs";
-import { getSettingsPathId, SettingsForm, SettingsHeader, SettingsLink, SettingsSwitch } from "../form";
+import {
+	getSettingsPathId,
+	SettingsForm,
+	SettingsHeader,
+	SettingsLink,
+	SettingsLoadError,
+	SettingsSwitch,
+} from "../form";
 import type { Tag } from "../tags";
 import { Tags } from "../tags";
 
 export { CreateUser } from "./dialogs";
 
 export const UsersTable = () => {
-	const { users, isLoading, authError, isLoadingError } = useUsers();
+	const { users, isLoading, error, isLoadingError } = useUsers();
 	const rows = users.map((user) => ({ id: user.username, ...user }));
 
-	if (authError) {
-		return "You don't have permission to view this page.";
-	}
-	if (isLoadingError) return <p>Could not load users.</p>;
+	if (isLoadingError) return <SettingsLoadError error={error} resource="users" />;
 
 	const columns: Column<(typeof rows)[number]>[] = [
 		{
@@ -62,8 +66,8 @@ export const UserSettingsPage = ({ username: usernameProp }: { username: string 
 };
 
 const UserSettingsContent = ({ username }: { username: string }) => {
-	const { users, isLoading, authError } = useUsers();
-	const { teams, isLoading: teamsLoading, error: teamsError } = useTeams();
+	const { users, isLoading, error, isLoadingError } = useUsers();
+	const { teams, isLoading: teamsLoading, isLoadingError: teamsFailed, error: teamsError } = useTeams();
 	const user = users.find((u) => u.username === username);
 	const [isAdmin, setIsAdmin] = useState(false);
 	const [selectedTeams, setSelectedTeams] = useState<Tag[]>([]);
@@ -109,8 +113,8 @@ const UserSettingsContent = ({ username }: { username: string }) => {
 		});
 	};
 
-	if (authError) return <p>You don't have permission to view this page.</p>;
-	if (teamsError) return <p>Could not load teams.</p>;
+	if (isLoadingError) return <SettingsLoadError error={error} resource="user settings" />;
+	if (teamsFailed) return <SettingsLoadError error={teamsError} resource="teams" />;
 	if (isLoading || teamsLoading) return <LoadingSpinner />;
 	if (!user) return <p>User not found.</p>;
 	if (!initialized) return <LoadingSpinner />;

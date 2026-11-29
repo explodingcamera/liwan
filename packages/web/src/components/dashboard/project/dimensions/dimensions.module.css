@@ -1,4 +1,5 @@
 .card {
+  position: relative;
   display: flex;
   flex-direction: column;
   margin-bottom: 0;
@@ -145,6 +146,12 @@
   }
 }
 
+.dimensionTable,
+.detailRows {
+  /* The bars extend just above their rows. */
+  --report-loading-inset: -0.25rem 0 0;
+}
+
 .dimensionTable {
   flex: 1;
   display: flex;
@@ -154,38 +161,6 @@
   --row-gap: round(0.2rem, 1px);
   min-height: calc(var(--count, 6) * (var(--row-height) + var(--row-gap)));
   position: relative;
-
-  .loadingOverlay {
-    position: absolute;
-    /* bars sit half their bottom padding above the rows, so cover that too */
-    inset: -0.25rem 0 0;
-    z-index: 2;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: color-mix(in srgb, var(--surface) 70%, transparent);
-    visibility: hidden;
-    opacity: 0;
-    pointer-events: none;
-    animation: showLoadingOverlay 0.2s ease forwards 0.3s;
-
-    &[data-no-delay="true"] {
-      animation-delay: 0s;
-    }
-  }
-}
-
-@keyframes showLoadingOverlay {
-  to {
-    visibility: visible;
-    opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .loadingOverlay {
-    animation-duration: 0s;
-  }
 }
 
 .showMore {
@@ -363,6 +338,25 @@
   opacity: 0.6;
 }
 
+.reportError {
+  border-radius: var(--radius);
+}
+
+.card:has(.reportError) :is(.tabsList, .dimensionHeader) {
+  position: relative;
+  z-index: 3;
+}
+
+.detailRows[data-error] {
+  > :not([role="alert"]) {
+    opacity: 0.15;
+  }
+
+  > [role="alert"] {
+    background: transparent;
+  }
+}
+
 .detailsModal.detailsModal {
   width: min(35rem, 100%);
   max-width: 35rem;
@@ -383,7 +377,8 @@
     text-align: center;
   }
 
-  &[aria-busy="true"] {
+  &[aria-busy="true"],
+  &[data-error] {
     min-height: 4rem;
   }
 }

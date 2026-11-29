@@ -4,7 +4,6 @@ import { useDeferredValue, useState } from "react";
 import { XIcon, ZapIcon, ZoomInIcon } from "lucide-react";
 
 import { Dialog } from "@/components/ui/dialog";
-import { LoadingSpinner } from "@/components/ui/loading";
 import { useCustomEvents } from "@/hooks/api";
 import { cls, fuzzyFilter } from "@/utils";
 import type { ProjectQuery } from ".";
@@ -12,6 +11,7 @@ import { DimensionValueBar, DimensionValueButton } from "./dimensions";
 import { DimensionMetricValue } from "./dimensions/metric-value";
 import { ReportPagination, useReportPagination } from "./dimensions/pagination";
 import { formatMetricVal } from "./metric-format";
+import { ReportOverlay } from "./report-overlay";
 
 type EventRow = {
 	name: string;
@@ -63,13 +63,13 @@ export const CustomEventsCard = ({
 
 	if (query.project.customEventsHidden) return null;
 
+	const failed = !isLoading && !unsupportedFilter && !!events.error;
+	const errorMessage = failed ? "Could not load this breakdown." : undefined;
 	const empty = unsupportedFilter
 		? "Entry and exit page filters are not supported for custom events."
-		: events.error
-			? "Could not load custom events."
-			: !isLoading && rows.length === 0
-				? "No custom events in this range"
-				: undefined;
+		: !isLoading && !failed && rows.length === 0
+			? "No custom events in this range"
+			: undefined;
 	const biggest = rows.reduce((max, row) => Math.max(max, row.completions ?? 0, row.comparisonCompletions ?? 0), 0);
 	const renderRow = (row: EventRow) => (
 		<div
@@ -111,12 +111,8 @@ export const CustomEventsCard = ({
 	return (
 		<article className={cardStyles.card}>
 			<EventsHeader />
-			<div className={cardStyles.dimensionTable} aria-busy={isLoading}>
-				{isLoading && (
-					<div className={cardStyles.loadingOverlay} data-no-delay={!events.data}>
-						<LoadingSpinner immediate />
-					</div>
-				)}
+			<div className={cardStyles.dimensionTable} aria-busy={isLoading} inert={failed}>
+				<ReportOverlay loading={isLoading} delayed={!!events.data} />
 				{empty ? (
 					<div className={cardStyles.dimensionEmpty}>
 						<div>{empty}</div>
@@ -125,13 +121,12 @@ export const CustomEventsCard = ({
 					pageRows?.map(renderRow)
 				)}
 			</div>
-			<div className={cardStyles.cardFooter}>
+			<div className={cardStyles.cardFooter} inert={failed}>
 				<Dialog
 					title="Events"
 					description="Custom event completions and unique visitor groups."
 					hideTitle
 					hideDescription
-					autoOverflow
 					className={cardStyles.detailsModal}
 					trigger={
 						<button type="button" className={cls(cardStyles.showMore, empty && cardStyles.showMoreHidden)}>
@@ -153,19 +148,16 @@ export const CustomEventsCard = ({
 							onChange={(event) => setSearch(event.target.value)}
 							className={cardStyles.search}
 						/>
-						<div className={cardStyles.detailRows} aria-busy={isLoading}>
+						<div className={cardStyles.detailRows} aria-busy={isLoading} data-error={failed || undefined}>
 							{searchResults.map(renderRow)}
-							{isLoading && (
-								<div className={cardStyles.loadingOverlay} data-no-delay={!events.data}>
-									<LoadingSpinner immediate />
-								</div>
-							)}
+							<ReportOverlay loading={isLoading} delayed={!!events.data} error={errorMessage} />
 							{events.data?.truncated && <div className={cardStyles.dimensionEmpty}>Showing the top events only.</div>}
 						</div>
 					</div>
 				</Dialog>
-				{hasPages && !empty && <ReportPagination previous={previous} next={next} />}
+				{hasPages && !empty && !failed && <ReportPagination previous={previous} next={next} />}
 			</div>
+			<ReportOverlay className={cardStyles.reportError} error={errorMessage} />
 		</article>
 	);
 };

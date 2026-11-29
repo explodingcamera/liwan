@@ -57,6 +57,7 @@
   box-sizing: border-box;
   width: min(28rem, 100%);
   max-height: min(85vh, calc(100dvh - 2rem));
+  overflow: auto;
   margin: 0;
   padding: 1.25rem;
   border: 1px solid light-dark(var(--field-border-hover), transparent);
@@ -66,10 +67,6 @@
   box-shadow: 0 1.25rem 4rem light-dark(transparent, rgb(0 0 0 / 35%));
   animation: contentShow 150ms cubic-bezier(0.16, 1, 0.3, 1);
   pointer-events: auto;
-}
-
-.autoOverflow {
-  overflow-y: auto;
 }
 
 .content form {

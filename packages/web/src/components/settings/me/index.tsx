@@ -2,7 +2,7 @@ import formStyles from "../form.module.css";
 import settingsStyles from "../settings.module.css";
 
 import type { SubmitEvent } from "react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { XIcon } from "lucide-react";
 
 import { api, queryClient, useMutation, useQuery } from "@/api";
@@ -13,7 +13,14 @@ import { createToast } from "@/components/ui/toast";
 import { appPath } from "@/config";
 import { invalidateUsers, useMe } from "@/hooks/api";
 import { getUsername } from "@/utils";
-import { SettingsField, SettingsHeader, SettingsPanel, SettingsTabs } from "../form";
+import {
+	CopyableSettingsField,
+	SettingsField,
+	SettingsHeader,
+	SettingsLoadError,
+	SettingsPanel,
+	SettingsTabs,
+} from "../form";
 
 const accountTabs = [
 	{ value: "general", label: "General" },
@@ -29,6 +36,7 @@ const AccountSessions = () => {
 		data: sessions,
 		isPending,
 		isLoadingError,
+		error,
 	} = useQuery({
 		queryKey: sessionsKey,
 		queryFn: () => api["/api/dashboard/auth/me/sessions"].get().json(),
@@ -43,7 +51,7 @@ const AccountSessions = () => {
 		onError: (error) => createToast(error.message, "error"),
 	});
 
-	if (isLoadingError) return <p>Could not load active sessions.</p>;
+	if (isLoadingError) return <SettingsLoadError error={error} resource="active sessions" />;
 
 	return (
 		<Table
@@ -108,11 +116,8 @@ export const MyAccount = () => {
 	const [passwordOpen, setPasswordOpen] = useState(false);
 	const [nameDraft, setNameDraft] = useState<string>();
 
-	const { username: queriedUsername, displayName, hasPassword, isLoading, authError, refetch } = useMe();
+	const { username: queriedUsername, displayName, hasPassword, isLoading, isLoadingError, error, refetch } = useMe();
 	const username = queriedUsername ?? getUsername();
-	useEffect(() => {
-		if (authError) createToast("You don't have permission to view this page", "error");
-	}, [authError]);
 
 	const profile = useMutation({
 		mutationFn: (displayName: string) => api["/api/dashboard/auth/me/profile"].put({ json: { displayName } }),
@@ -159,7 +164,7 @@ export const MyAccount = () => {
 		mutate({ json: { password: newPassword, currentPassword } });
 	};
 
-	if (authError) return null;
+	if (isLoadingError) return <SettingsLoadError error={error} resource="your account" />;
 
 	if (!username) return <LoadingSpinner />;
 
@@ -168,9 +173,7 @@ export const MyAccount = () => {
 			<SettingsHeader title="My Account" />
 			<SettingsTabs value={tab} onValueChange={setTab} tabs={accountTabs}>
 				<SettingsPanel value="general">
-					<SettingsField label="Username">
-						<input type="text" value={username} disabled />
-					</SettingsField>
+					<CopyableSettingsField label="Username" value={username} />
 					<form
 						onSubmit={(event) => {
 							event.preventDefault();

@@ -12,11 +12,17 @@ const getRepositoryUrl = (repository: (typeof licensesNpm)[0]["repository"]) => 
 	return repo;
 };
 
-const removeEmails = (authors: string[]) =>
-	authors
-		.map((author) => author.replace(/<.*>/, ""))
-		.map((author) => author.trim())
-		.filter((author) => author.length > 0);
+const licenseTexts = licensesCargo.licenses.filter((license) => license.first_of_kind);
+const localLicenseIds = new Set(licenseTexts.map((license) => license.id));
+const licenseParts = (expression: string) =>
+	expression.split(/([A-Za-z0-9][A-Za-z0-9.-]*)/).map((text) => ({
+		text,
+		href: localLicenseIds.has(text)
+			? `#license-${text}`
+			: /^[A-Za-z0-9][A-Za-z0-9.-]*$/.test(text) && !["AND", "OR", "WITH"].includes(text)
+				? `https://spdx.org/licenses/${text}.html`
+				: undefined,
+	}));
 
 const licenseText = (text: string) => {
 	const lines = text.split("\n");
@@ -30,17 +36,7 @@ const licenseText = (text: string) => {
 		lines[i] = line.slice(minLeadingSpaces);
 	});
 
-	if (lines[0].trim().length === 0) {
-		lines.shift();
-	}
-	if (lines[0].startsWith("Copyright")) {
-		lines.shift();
-	}
-	if (lines[0].startsWith("All rights reserved.")) {
-		lines.shift();
-	}
-
-	return lines.join("\n");
+	return lines.join("\n").trim();
 };
 ---
 
@@ -61,8 +57,9 @@ const licenseText = (text: string) => {
       <h2>Attributions</h2>
       <p>liwan uses the following frontend and backend packages:</p>
       <p>
-        Brand icons by <a href="https://fontawesome.com">Font Awesome</a> (Fonticons, Inc.),
-        licensed under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.
+        Brand icon artwork is from <a href="https://fontawesome.com">Font Awesome Free</a> by Fonticons, Inc.,
+        under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.
+        Brand marks are trademarks of their respective owners.
       </p>
     </section>
 
@@ -71,7 +68,6 @@ const licenseText = (text: string) => {
       <ul class="packages">
         <li class="packageHeader">
           <span>Package</span>
-          <span>Author</span>
           <span>License</span>
           <span>Links</span>
         </li>
@@ -82,8 +78,9 @@ const licenseText = (text: string) => {
                 <strong>{license.name}</strong>
                 <span>{license.version}</span>
               </div>
-              <span class="packageMeta" data-label="Author">{license.author?.name ?? "—"}</span>
-              <span class="packageLicense" data-label="License">{license.license}</span>
+              <span class="packageLicense" data-label="License">{licenseParts(license.license).map(({ text, href }) =>
+                href ? <a href={href}>{text}</a> : text
+              )}</span>
               <span class="packageLinks" data-label="Links">
                 {license.repository && (
                   <a href={getRepositoryUrl(license.repository)}>Source</a>
@@ -101,7 +98,6 @@ const licenseText = (text: string) => {
       <ul class="packages">
         <li class="packageHeader">
           <span>Package</span>
-          <span>Author</span>
           <span>License</span>
           <span>Links</span>
         </li>
@@ -112,10 +108,9 @@ const licenseText = (text: string) => {
                 <strong>{pkg.name}</strong>
                 <span>{pkg.version}</span>
               </div>
-              <span class="packageMeta" data-label="Author">
-                {removeEmails(pkg.authors)[0] ?? "—"}
-              </span>
-              <span class="packageLicense" data-label="License">{license}</span>
+              <span class="packageLicense" data-label="License">{licenseParts(license).map(({ text, href }) =>
+                href ? <a href={href}>{text}</a> : text
+              )}</span>
               <span class="packageLinks" data-label="Links">
                 {pkg.repository && (
                   <a href={getRepositoryUrl(pkg.repository)}>Source</a>
@@ -126,8 +121,7 @@ const licenseText = (text: string) => {
         }
         <li>
           <div class="packageName"><strong>Useragent Regexes</strong></div>
-          <span class="packageMeta" data-label="Author">Google Inc.</span>
-          <span class="packageLicense" data-label="License">Apache-2.0</span>
+          <span class="packageLicense" data-label="License"><a href="#license-Apache-2.0">Apache-2.0</a></span>
           <span class="packageLinks" data-label="Links">
             <a href="https://github.com/ua-parser/uap-core/blob/master/regexes.yaml"
               >Source</a
@@ -140,14 +134,12 @@ const licenseText = (text: string) => {
     <section class="licenseTexts">
       <h3>License Texts</h3>
       {
-        licensesCargo.licenses
-          .filter((license) => license.first_of_kind)
-          .map((license) => (
-            <div class="license">
-              <h4>{license.name}</h4>
-              <pre>{licenseText(license.text)}</pre>
-            </div>
-          ))
+        licenseTexts.map((license) => (
+          <div class="license" id={`license-${license.id}`}>
+            <h4>{license.name}</h4>
+            <pre>{licenseText(license.text)}</pre>
+          </div>
+        ))
       }
     </section>
   </div>
@@ -187,7 +179,7 @@ const licenseText = (text: string) => {
 
   .packages li {
     display: grid;
-    grid-template-columns: minmax(12rem, 1fr) 12rem 6.5rem 9.5rem;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 10rem) 9.5rem;
     gap: 0.5rem 1rem;
     align-items: baseline;
     margin: 0;
@@ -200,6 +192,7 @@ const licenseText = (text: string) => {
   .packageName {
     min-width: 0;
     display: flex;
+    flex-wrap: wrap;
     gap: 0.4rem;
   }
 
@@ -209,8 +202,7 @@ const licenseText = (text: string) => {
     font-weight: 600;
   }
 
-  .packageName span,
-  .packageMeta {
+  .packageName span {
     color: var(--text-muted);
   }
 
@@ -235,6 +227,7 @@ const licenseText = (text: string) => {
 
   .licenseTexts {
     margin-top: 2rem;
+    max-inline-size: 51rem;
   }
 
   .license h4 {
@@ -256,6 +249,7 @@ const licenseText = (text: string) => {
     font-size: var(--font-size-sm);
     line-height: 1.45;
     white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   @media (max-width: 760px) {

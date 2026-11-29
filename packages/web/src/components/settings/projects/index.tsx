@@ -1,25 +1,27 @@
 import styles from "../settings.module.css";
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup } from "@base-ui/react/toggle-group";
 
-import { api } from "@/api";
+import { api, queryClient, useMutation, useQuery } from "@/api";
 import { LoadingSpinner } from "@/components/ui/loading";
 import type { Column } from "@/components/ui/table";
 import { Table } from "@/components/ui/table";
 import { createToast } from "@/components/ui/toast";
 import { appPath } from "@/config";
-import type { Dimension, DisplayOverride, ProjectDisplaySettings, ProjectVisibility } from "@/constants";
+import type { Dimension, DisplayOverride, ProjectVisibility } from "@/constants";
 import { dimensionNames, displayOverrides, metricNames, metrics } from "@/constants";
 import { invalidateProjects, useEntities, useMe, useProjects } from "@/hooks/api";
 import { DeleteDialog } from "../dialogs";
 import {
+	CopyableSettingsField,
 	getSettingsPathId,
 	SettingsField,
 	SettingsForm,
 	SettingsHeader,
 	SettingsLink,
+	SettingsLoadError,
 	SettingsPanel,
 	SettingsTabs,
 } from "../form";
@@ -61,10 +63,10 @@ const projectTabs = [
 ] as const satisfies readonly { value: ProjectTab; label: string }[];
 
 export const ProjectsTable = () => {
-	const { projects, isLoading, isLoadingError } = useProjects();
+	const { projects, isLoading, isLoadingError, error } = useProjects();
 	const { role } = useMe();
 
-	if (isLoadingError) return <p>Could not load projects.</p>;
+	if (isLoadingError) return <SettingsLoadError error={error} resource="projects" />;
 
 	const columns: Column<(typeof projects)[number]>[] = [
 		{
@@ -117,17 +119,36 @@ export const ProjectSettingsPage = ({ projectId }: { projectId: string }) => {
 };
 
 const ProjectSettingsContent = ({ projectId }: { projectId: string }) => {
-	const { projects, isLoading } = useProjects();
+	const { projects, isLoading, isLoadingError, error } = useProjects();
 	const { entities } = useEntities();
 	const project = projects.find((project) => project.id === projectId);
 	const [tab, setTab] = useState<ProjectTab>("general");
-	const [form, setForm] = useState({
-		displayName: "",
-		visibility: "private" as ProjectVisibility,
-		selectedEntities: [] as Tag[],
+	const [nameDraft, setNameDraft] = useState<string>();
+	const displayQueryKey = ["project-display-settings", projectId];
+	const displaySettings = useQuery({
+		queryKey: displayQueryKey,
+		enabled: !!project,
+		queryFn: () =>
+			api["/api/dashboard/project/{project_id}/settings"].get({ params: { project_id: projectId } }).json(),
 	});
-	const { displayName, visibility, selectedEntities } = form;
-	const [settings, setSettings] = useState<ProjectDisplaySettings>();
+	const updateProject = useMutation({
+		scope: { id: `project:${projectId}` },
+		mutationFn: api["/api/dashboard/project/{project_id}"].put,
+		onSuccess: () => createToast("Project updated", "success"),
+		onError: () => createToast("Failed to update project", "error"),
+		onSettled: invalidateProjects,
+	});
+	const updateDisplay = useMutation({
+		scope: { id: `project-display:${projectId}` },
+		mutationFn: api["/api/dashboard/project/{project_id}/settings"].put,
+		onSuccess: () => createToast("Project display updated", "success"),
+		onError: () => createToast("Failed to update project display", "error"),
+		onSettled: () => Promise.all([queryClient.invalidateQueries({ queryKey: displayQueryKey }), invalidateProjects()]),
+	});
+	const pending = updateProject.isPending ? updateProject.variables?.json : undefined;
+	const displayName = pending?.project?.displayName ?? project?.displayName ?? "";
+	const visibility = pending?.project?.visibility ?? project?.visibility ?? "private";
+	const settings = updateDisplay.isPending ? updateDisplay.variables?.json : displaySettings.data;
 
 	const entityTags = useMemo(
 		() =>
@@ -138,56 +159,19 @@ const ProjectSettingsContent = ({ projectId }: { projectId: string }) => {
 		[entities],
 	);
 
-	useEffect(() => {
-		if (!project) return;
-		setForm({
-			displayName: project.displayName,
-			visibility: project.visibility,
-			selectedEntities: project.entities.map((entity) => ({
-				value: entity.id,
-				label: entity.displayName,
-			})),
-		});
-		api["/api/dashboard/project/{project_id}/settings"]
-			.get({ params: { project_id: project.id } })
-			.json()
-			.then(setSettings)
-			.catch(() => createToast("Failed to load project settings", "error"));
-	}, [project]);
+	const selectedEntities = pending?.entities
+		? pending.entities.map((id) => entityTags.find((tag) => tag.value === id) ?? { value: id, label: id })
+		: (project?.entities.map((entity) => ({ value: entity.id, label: entity.displayName })) ?? []);
 
 	const saveProject = (nextDisplayName: string, nextVisibility: ProjectVisibility, nextEntities: Tag[]) => {
 		if (!project) return;
-		api["/api/dashboard/project/{project_id}"]
-			.put({
-				params: { project_id: project.id },
-				json: {
-					project: {
-						displayName: nextDisplayName,
-						visibility: nextVisibility,
-					},
-					entities: nextEntities.map((tag) => String(tag.value)),
-				},
-			})
-			.then(() => {
-				invalidateProjects();
-				createToast("Project updated", "success");
-			})
-			.catch(() => createToast("Failed to update project", "error"));
-	};
-
-	const saveProjectSettings = (next: ProjectDisplaySettings) => {
-		if (!project) return;
-		setSettings(next);
-		api["/api/dashboard/project/{project_id}/settings"]
-			.put({
-				params: { project_id: project.id },
-				json: next,
-			})
-			.then(() => {
-				invalidateProjects();
-				createToast("Project display updated", "success");
-			})
-			.catch(() => createToast("Failed to update project display", "error"));
+		updateProject.mutate({
+			params: { project_id: project.id },
+			json: {
+				project: { displayName: nextDisplayName, visibility: nextVisibility },
+				entities: nextEntities.map((tag) => tag.value),
+			},
+		});
 	};
 
 	const setDisplay = (key: DisplayKey, name: string, display: DisplayOverride) => {
@@ -195,7 +179,10 @@ const ProjectSettingsContent = ({ projectId }: { projectId: string }) => {
 		const overrides = { ...settings[key] };
 		if (display === "auto") delete overrides[name];
 		else overrides[name] = display;
-		saveProjectSettings({ ...settings, projectId: project.id, [key]: overrides });
+		updateDisplay.mutate({
+			params: { project_id: project.id },
+			json: { ...settings, [key]: overrides },
+		});
 	};
 
 	const displayRow = (key: DisplayKey, name: string, label: string) => (
@@ -221,32 +208,31 @@ const ProjectSettingsContent = ({ projectId }: { projectId: string }) => {
 		</div>
 	);
 
+	if (isLoadingError) return <SettingsLoadError error={error} resource="project settings" />;
 	if (isLoading) return <LoadingSpinner />;
 	if (!project) return <p>Project not found.</p>;
 
 	return (
 		<SettingsForm>
 			<SettingsHeader
-				title={displayName || project.displayName}
+				title={nameDraft || displayName}
 				backHref={appPath("/settings/projects")}
 				backLabel="Back to projects"
 			/>
 			<SettingsTabs value={tab} onValueChange={setTab} tabs={projectTabs}>
 				<SettingsPanel value="general" className={styles.detailPanel}>
-					<SettingsField
-						label="Project name*"
-						description="Identifies this project in the dashboard."
-						name="displayName"
-					>
+					<CopyableSettingsField label="Project ID" value={project.id} />
+					<SettingsField label="Project name" name="displayName">
 						<input
-							required
 							name="displayName"
 							type="text"
-							value={displayName}
-							onChange={(event) => setForm({ ...form, displayName: event.currentTarget.value })}
+							value={nameDraft ?? displayName}
+							onChange={(event) => setNameDraft(event.currentTarget.value)}
 							onBlur={(event) => {
-								if (event.currentTarget.value !== project.displayName) {
-									saveProject(event.currentTarget.value, visibility, selectedEntities);
+								const name = event.currentTarget.value.trim() || project.id;
+								setNameDraft(undefined);
+								if (name !== displayName) {
+									saveProject(name, visibility, selectedEntities);
 								}
 							}}
 							autoComplete="off"
@@ -262,7 +248,6 @@ const ProjectSettingsContent = ({ projectId }: { projectId: string }) => {
 							value={visibility}
 							onChange={(event) => {
 								const next = event.currentTarget.value as ProjectVisibility;
-								setForm({ ...form, visibility: next });
 								saveProject(displayName, next, selectedEntities);
 							}}
 						>
@@ -274,17 +259,15 @@ const ProjectSettingsContent = ({ projectId }: { projectId: string }) => {
 					</SettingsField>
 					<Tags
 						labelText="Associated entities"
-						labelDescription="Entities that send analytics data to this project."
+						labelDescription="Entities whose data is included in this project."
 						selected={selectedEntities}
 						suggestions={entityTags}
 						onAdd={(tag) => {
 							const next = [...selectedEntities, tag];
-							setForm({ ...form, selectedEntities: next });
 							saveProject(displayName, visibility, next);
 						}}
 						onDelete={(i) => {
 							const next = selectedEntities.filter((_, index) => index !== i);
-							setForm({ ...form, selectedEntities: next });
 							saveProject(displayName, visibility, next);
 						}}
 					/>
@@ -308,34 +291,40 @@ const ProjectSettingsContent = ({ projectId }: { projectId: string }) => {
 						/>
 					</div>
 				</SettingsPanel>
-				{settings && (
-					<SettingsPanel value="display">
-						<p className={styles.displayHelp}>Auto follows data availability. Always may show partial results.</p>
-						<div className={styles.displaySections}>
-							<fieldset>
-								<legend>Metrics</legend>
-								<div className={styles.displayGrid}>
-									{metrics.map((metric) => displayRow("metricDisplayOverrides", metric, metricNames[metric]))}
-								</div>
-							</fieldset>
-							<fieldset>
-								<legend>Dimensions</legend>
-								<div className={styles.dimensionGroups}>
-									{displayDimensionGroups.map((group) => (
-										<section className={styles.dimensionGroup} key={group.label}>
-											<h3>{group.label}</h3>
-											{group.dimensions.map((dimension) =>
-												displayRow("dimensionDisplayOverrides", dimension, dimensionNames[dimension]),
-											)}
-											{group.label === "Other" &&
-												displayRow("metricDisplayOverrides", "custom_events", "Custom Events")}
-										</section>
-									))}
-								</div>
-							</fieldset>
-						</div>
-					</SettingsPanel>
-				)}
+				<SettingsPanel value="display">
+					{displaySettings.isLoadingError && !settings && (
+						<SettingsLoadError error={displaySettings.error} resource="project display settings" />
+					)}
+					{displaySettings.isPending && !settings && <LoadingSpinner />}
+					{settings && (
+						<>
+							<p className={styles.displayHelp}>Auto follows data availability. Always may show partial results.</p>
+							<div className={styles.displaySections}>
+								<fieldset>
+									<legend>Metrics</legend>
+									<div className={styles.displayGrid}>
+										{metrics.map((metric) => displayRow("metricDisplayOverrides", metric, metricNames[metric]))}
+									</div>
+								</fieldset>
+								<fieldset>
+									<legend>Dimensions</legend>
+									<div className={styles.dimensionGroups}>
+										{displayDimensionGroups.map((group) => (
+											<section className={styles.dimensionGroup} key={group.label}>
+												<h3>{group.label}</h3>
+												{group.dimensions.map((dimension) =>
+													displayRow("dimensionDisplayOverrides", dimension, dimensionNames[dimension]),
+												)}
+												{group.label === "Other" &&
+													displayRow("metricDisplayOverrides", "custom_events", "Custom Events")}
+											</section>
+										))}
+									</div>
+								</fieldset>
+							</div>
+						</>
+					)}
+				</SettingsPanel>
 			</SettingsTabs>
 		</SettingsForm>
 	);

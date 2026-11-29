@@ -11,7 +11,7 @@ import { CopyableValue } from "@/components/ui/snippet";
 import { createToast } from "@/components/ui/toast";
 import type { ExternalAuthProvider, ExternalAuthSettings, ExternalAuthSettingsUpdate } from "@/constants";
 import { useTeams } from "@/hooks/api";
-import { SettingsField, SettingsForm, SettingsHeader, SettingsSwitch } from "../form";
+import { SettingsField, SettingsForm, SettingsHeader, SettingsLoadError, SettingsSwitch } from "../form";
 
 const providers: { value: ExternalAuthProvider; label: string; description: string }[] = [
 	{ value: "oidc", label: "OpenID Connect", description: "Any compatible provider" },
@@ -56,7 +56,6 @@ const ProviderSettings = ({
 			<SettingsHeader title="Authentication" saveForm="authentication-settings-form" />
 			<fieldset className={styles.providerFieldset}>
 				<legend>Sign-in method</legend>
-				<p>Use liwan passwords alone or alongside one external provider.</p>
 				<div className={styles.providerGrid}>
 					<label className={styles.providerCard}>
 						<input
@@ -336,10 +335,11 @@ const ProviderSettings = ({
 );
 
 export const AuthenticationSettingsPage = () => {
-	const { teams, isLoading: teamsLoading } = useTeams();
-	const { data, error } = useQuery(authenticationQuery);
+	const { teams, isLoading: teamsLoading, isLoadingError: teamsFailed, error: teamsError } = useTeams();
+	const { data, error, isLoadingError } = useQuery(authenticationQuery);
 
-	if (!data && error) return <p>Could not load authentication settings.</p>;
+	if (isLoadingError) return <SettingsLoadError error={error} resource="authentication settings" />;
+	if (teamsFailed) return <SettingsLoadError error={teamsError} resource="teams" />;
 	if (!data || teamsLoading) return <LoadingSpinner />;
 	return <AuthenticationForm initialSettings={data} teams={teams} />;
 };

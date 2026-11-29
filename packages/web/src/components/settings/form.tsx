@@ -8,10 +8,20 @@ import { Switch } from "@base-ui/react/switch";
 import { Tabs } from "@base-ui/react/tabs";
 import { ArrowLeftIcon, SettingsIcon } from "lucide-react";
 
+import { Input } from "@/components/ui/input";
+import { CopyableValue } from "@/components/ui/snippet";
 import { basePath } from "@/config";
 import { cls } from "@/utils";
 
 type TabItem<T extends string> = { value: T; label: ReactNode };
+
+export const SettingsLoadError = ({ error, resource }: { error: unknown; resource: string }) => {
+	if (error && typeof error === "object" && "status" in error) {
+		if (error.status === 401) return <p>Sign in to view this page.</p>;
+		if (error.status === 403) return <p>You don't have permission to view this page.</p>;
+	}
+	return <p>Could not load {resource}.</p>;
+};
 
 export const SettingsForm = ({
 	id,
@@ -125,7 +135,12 @@ export const SettingsField = ({
 	const id = useId();
 	let control = children;
 	let labelFor = htmlFor;
-	if (isValidElement<{ id?: string }>(children) && ["input", "select", "textarea"].includes(String(children.type))) {
+	if (
+		isValidElement<{ id?: string }>(children) &&
+		(children.type === Input ||
+			children.type === CopyableValue ||
+			(typeof children.type === "string" && ["input", "select", "textarea"].includes(children.type)))
+	) {
 		labelFor ??= children.props.id ?? id;
 		control = cloneElement(children, { id: children.props.id ?? labelFor });
 	}
@@ -141,6 +156,12 @@ export const SettingsField = ({
 		</Field.Root>
 	);
 };
+
+export const CopyableSettingsField = ({ label, value }: { label: string; value: string }) => (
+	<SettingsField label={label}>
+		<CopyableValue label={label} value={value} disabled />
+	</SettingsField>
+);
 
 export const SettingsFieldset = ({
 	legend,

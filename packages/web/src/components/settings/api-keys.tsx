@@ -1,4 +1,3 @@
-import dialogStyles from "./dialogs.module.css";
 import styles from "./settings.module.css";
 
 import { type SubmitEvent, useMemo, useState } from "react";
@@ -6,6 +5,7 @@ import { CalendarDaysIcon, PlusIcon } from "lucide-react";
 
 import { api, useMutation } from "@/api";
 import { Dialog } from "@/components/ui/dialog";
+import { IconButton } from "@/components/ui/icon-button";
 import { LoadingSpinner } from "@/components/ui/loading";
 import { CopyableValue } from "@/components/ui/snippet";
 import { type Column, Table } from "@/components/ui/table";
@@ -13,7 +13,15 @@ import { createToast } from "@/components/ui/toast";
 import { appPath } from "@/config";
 import type { ApiKey, ApiKeyExpiration } from "@/constants";
 import { invalidateApiKeys, useApiKeys, useEntities, useProjects } from "@/hooks/api";
-import { getSettingsPathId, SettingsField, SettingsFieldset, SettingsForm, SettingsHeader, SettingsLink } from "./form";
+import {
+	getSettingsPathId,
+	SettingsField,
+	SettingsFieldset,
+	SettingsForm,
+	SettingsHeader,
+	SettingsLink,
+	SettingsLoadError,
+} from "./form";
 import { type Tag, Tags } from "./tags";
 
 type Permission = ApiKey["permissions"][number];
@@ -171,7 +179,7 @@ const ExpirationField = ({ id, form, onChange }: FieldProps) => (
 );
 
 export const ApiKeys = () => {
-	const { keys, isLoading: loading, isLoadingError } = useApiKeys();
+	const { keys, isLoading: loading, error, isLoadingError } = useApiKeys();
 	const [createOpen, setCreateOpen] = useState(false);
 	const [form, setForm] = useState(defaultForm);
 	const { displayName } = form;
@@ -254,32 +262,15 @@ export const ApiKeys = () => {
 		<>
 			<nav className="list-header">
 				<h1>API Keys</h1>
-				<button
-					type="button"
-					className={dialogStyles.new}
-					aria-label="Create API key"
-					title="Create API key"
-					onClick={() => setCreateOpen(true)}
-				>
-					<PlusIcon size={24} strokeWidth={2.25} aria-hidden="true" />
-				</button>
+				<IconButton icon={PlusIcon} label="Create API key" onClick={() => setCreateOpen(true)} />
 			</nav>
-			<p className="description">
-				Manage credentials for server-side applications. Choose the access and permissions each key needs.
-			</p>
 			{isLoadingError ? (
-				<p>Could not load API keys.</p>
+				<SettingsLoadError error={error} resource="API keys" />
 			) : (
 				<Table columns={columns} rows={keys} isLoading={loading} emptyMessage="No API keys have been created." />
 			)}
 
-			<Dialog
-				open={createOpen}
-				onOpenChange={setCreateOpen}
-				className={styles.apiKeyDialog}
-				autoOverflow
-				title="Create API key"
-			>
+			<Dialog open={createOpen} onOpenChange={setCreateOpen} className={styles.apiKeyDialog} title="Create API key">
 				<form onSubmit={create}>
 					<SettingsField label="Key name*">
 						<input
@@ -320,11 +311,11 @@ export const ApiKeys = () => {
 };
 
 export const ApiKeySettingsPage = ({ keyId: keyIdProp }: { keyId: string }) => {
-	const { keys, isLoading: loading, isLoadingError } = useApiKeys();
+	const { keys, isLoading: loading, error, isLoadingError } = useApiKeys();
 	const keyId = getSettingsPathId("/settings/api-keys/") || keyIdProp;
 	const key = keys.find((key) => key.id === keyId);
 
-	if (isLoadingError) return <p>Could not load API keys.</p>;
+	if (isLoadingError) return <SettingsLoadError error={error} resource="API keys" />;
 	if (loading) return <LoadingSpinner />;
 	if (!key) return <p>API key not found.</p>;
 	return <ApiKeyEditor key={key.id} initialKey={key} />;

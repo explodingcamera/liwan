@@ -9,13 +9,7 @@ import Settings from "@/layouts/settings.astro";
     <h1>Collection</h1>
   </nav>
   <p class="description">
-    Defaults for collection and retention. Entity settings can override these
-    values. See{" "}
-    <a
-      href="https://liwan.dev/guides/cookie-banners/"
-      target="_blank"
-      rel="noopener noreferrer">cookie banner considerations</a
-    >.
+    Settings for collection and retention. Can be overridden per entity.
   </p>
   <CollectionSettingsPage client:only="react">
     <PageFallback slot="fallback" />

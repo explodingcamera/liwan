@@ -9,7 +9,6 @@ import Settings from "@/layouts/settings.astro";
     <h1>Teams</h1>
     <CreateTeam client:only="react" />
   </nav>
-  <p class="description">Give a group of users read access to selected projects.</p>
   <TeamsTable client:only="react">
     <PageFallback slot="fallback" />
   </TeamsTable>

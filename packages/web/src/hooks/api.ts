@@ -17,23 +17,21 @@ import { toDataPoints } from "../components/dashboard/project/graph";
 
 const numericCollator = new Intl.Collator(undefined, { numeric: true });
 
-const getStatusCode = (error: unknown) => (error as { status?: number } | undefined)?.status;
-
 export const useMe = () => {
-	const { data, isLoading, error, refetch } = useQuery({
+	const { data, isPending, isLoadingError, error, refetch } = useQuery({
 		...meQuery,
 		refetchOnMount: false,
 	});
 
-	const authError = getStatusCode(error) === 401;
 	return {
 		role: data?.role,
 		username: data?.username,
 		displayName: data?.displayName,
 		hasPassword: data?.hasPassword,
 		refetch,
-		isLoading,
-		authError,
+		isLoading: isPending,
+		isLoadingError,
+		error,
 	};
 };
 
@@ -53,7 +51,7 @@ export const useProject = (projectId?: string) => {
 		project: data,
 		isLoading,
 		error,
-		notFound: getStatusCode(error) === 404,
+		notFound: error != null && typeof error === "object" && "status" in error && error.status === 404,
 	};
 };
 
@@ -118,15 +116,13 @@ export const useCustomEvents = ({
 export const useEntities = () => {
 	const { data, isPending, error, isLoadingError } = useQuery(entitiesQuery);
 
-	const authError = getStatusCode(error) === 401;
-	return { entities: data?.entities ?? [], isLoading: isPending, error, authError, isLoadingError };
+	return { entities: data?.entities ?? [], isLoading: isPending, error, isLoadingError };
 };
 
 export const useUsers = () => {
 	const { data, isPending, error, isLoadingError } = useQuery(usersQuery);
 
-	const authError = getStatusCode(error) === 401;
-	return { users: data?.users ?? [], isLoading: isPending, error, authError, isLoadingError };
+	return { users: data?.users ?? [], isLoading: isPending, error, isLoadingError };
 };
 
 export const useTeams = () => {
@@ -135,8 +131,8 @@ export const useTeams = () => {
 };
 
 export const useApiKeys = () => {
-	const { data, isPending, isLoadingError } = useQuery(apiKeysQuery);
-	return { keys: data?.keys ?? [], isLoading: isPending, isLoadingError };
+	const { data, isPending, error, isLoadingError } = useQuery(apiKeysQuery);
+	return { keys: data?.keys ?? [], isLoading: isPending, error, isLoadingError };
 };
 
 export const useDimension = ({

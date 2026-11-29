@@ -189,7 +189,6 @@ export const SelectRange = ({
 				open={customOpen}
 				onOpenChange={setCustomOpen}
 				title="Custom range"
-				autoOverflow
 			>
 				<DatePickerRange
 					initialRange={range}

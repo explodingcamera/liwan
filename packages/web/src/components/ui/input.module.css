@@ -1,0 +1,17 @@
+.control {
+  position: relative;
+  min-width: 0;
+}
+
+.control > input {
+  margin: 0;
+  padding-inline-end: 3rem;
+  text-overflow: ellipsis;
+}
+
+.action {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: 0.125rem;
+  transform: translateY(-50%);
+}

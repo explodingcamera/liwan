@@ -1,6 +1,6 @@
 import styles from "./dialog.module.css";
 
-import type { ReactElement } from "react";
+import type { ComponentProps, ReactElement } from "react";
 import { Dialog as Dia } from "@base-ui/react";
 
 import { cls } from "@/utils";
@@ -13,9 +13,9 @@ export type DialogProps = {
 	children: React.ReactNode;
 	open?: boolean;
 	onOpenChange?: (open: boolean) => void;
+	initialFocus?: ComponentProps<typeof Dia.Popup>["initialFocus"];
 	className?: string;
 	hideTitle?: boolean;
-	autoOverflow?: boolean;
 };
 
 export const Dialog = ({
@@ -26,18 +26,20 @@ export const Dialog = ({
 	children,
 	open,
 	onOpenChange,
+	initialFocus,
 	className,
 	hideTitle,
-	autoOverflow,
 }: DialogProps) => {
 	return (
 		<Dia.Root open={open} onOpenChange={onOpenChange}>
-			{trigger && <Dia.Trigger nativeButton={trigger.type === "button"} render={trigger} />}
+			{trigger && (
+				<Dia.Trigger nativeButton={typeof trigger.type !== "string" || trigger.type === "button"} render={trigger} />
+			)}
 			<Dia.Portal>
 				<Dia.Backdrop className={styles.overlay} />
 
 				<Dia.Viewport className={styles.viewport}>
-					<Dia.Popup className={cls(styles.content, autoOverflow && styles.autoOverflow, className)}>
+					<Dia.Popup className={cls(styles.content, className)} initialFocus={initialFocus}>
 						<Dia.Title className={styles.title} hidden={hideTitle}>
 							{title}
 						</Dia.Title>

@@ -27,7 +27,7 @@
 }
 :where(button, .button):disabled {
   opacity: 0.55;
-  cursor: not-allowed;
+  cursor: default;
 }
 .button-secondary {
   background: var(--surface-raised);
@@ -93,7 +93,7 @@
 }
 :where(input, select, textarea):disabled {
   opacity: 0.55;
-  cursor: not-allowed;
+  cursor: default;
 }
 :where(input, select, textarea):hover:not(:disabled) {
   border-color: var(--field-border-hover);

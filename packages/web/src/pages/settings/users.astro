@@ -9,10 +9,6 @@ import Settings from "@/layouts/settings.astro";
     <h1>Users</h1>
     <CreateUser client:only="react" />
   </nav>
-  <p class="description">
-    Manage administrator roles. Assign project access in <a href="/settings/teams">Teams</a>. Configure sign-in methods
-    in <a href="/settings/authentication">Authentication settings</a>.
-  </p>
   <UsersTable client:only="react">
     <PageFallback slot="fallback" />
   </UsersTable>

@@ -4,10 +4,10 @@ import { useDeferredValue, useMemo, useState } from "react";
 import { XIcon, ZoomInIcon } from "lucide-react";
 
 import { Dialog } from "@/components/ui/dialog";
-import { LoadingSpinner } from "@/components/ui/loading";
 import { type DimensionTableRow, dimensionNames, eventMetricName } from "@/constants";
 import type { useDimension } from "@/hooks/api";
 import { cls, fuzzyFilter } from "@/utils";
+import { ReportOverlay } from "../report-overlay";
 import { Breadcrumb, type DimensionProps, DimensionRow } from ".";
 
 export const DetailsModal = ({ report, ...props }: DimensionProps & { report: ReturnType<typeof useDimension> }) => {
@@ -80,7 +80,6 @@ export const ReportDetailsDialog = <Row extends DimensionTableRow>({
 			description={description}
 			hideTitle
 			hideDescription
-			autoOverflow
 			className={styles.detailsModal}
 			trigger={trigger}
 			open={isOpen}
@@ -102,19 +101,15 @@ export const ReportDetailsDialog = <Row extends DimensionTableRow>({
 					onChange={(e) => setFilter(e.target.value)}
 					className={styles.search}
 				/>
-				<div className={styles.detailRows} aria-busy={isLoading}>
+				<div className={styles.detailRows} aria-busy={isLoading} data-error={(!isLoading && !!error) || undefined}>
 					{results?.map(renderRow)}
-					{isLoading && (
-						<div className={styles.loadingOverlay} data-no-delay={!data}>
-							<LoadingSpinner immediate />
-						</div>
-					)}
-					{!isLoading && (!!error || results?.length === 0) && (
-						<div className={styles.dimensionEmpty}>
-							<div>
-								{error ? "Could not load this breakdown." : data?.length ? "No matching results" : emptyMessage}
-							</div>
-						</div>
+					<ReportOverlay
+						loading={isLoading}
+						delayed={!!data}
+						error={error ? "Could not load this breakdown." : undefined}
+					/>
+					{!isLoading && !error && results?.length === 0 && (
+						<div className={styles.dimensionEmpty}>{data?.length ? "No matching results" : emptyMessage}</div>
 					)}
 				</div>
 			</div>

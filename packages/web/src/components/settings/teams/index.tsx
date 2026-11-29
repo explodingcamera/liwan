@@ -1,4 +1,3 @@
-import dialogStyles from "../dialogs.module.css";
 import styles from "../settings.module.css";
 
 import type { SubmitEvent } from "react";
@@ -8,6 +7,7 @@ import { PlusIcon } from "lucide-react";
 
 import { api, useMutation } from "@/api";
 import { Dialog } from "@/components/ui/dialog";
+import { IconButton } from "@/components/ui/icon-button";
 import { LoadingSpinner } from "@/components/ui/loading";
 import type { Column } from "@/components/ui/table";
 import { Table } from "@/components/ui/table";
@@ -15,12 +15,19 @@ import { createToast } from "@/components/ui/toast";
 import { appPath } from "@/config";
 import { invalidateTeams, useProjects, useTeams, useUsers } from "@/hooks/api";
 import { DeleteDialog } from "../dialogs";
-import { getSettingsPathId, SettingsField, SettingsForm, SettingsHeader, SettingsLink } from "../form";
+import {
+	getSettingsPathId,
+	SettingsField,
+	SettingsForm,
+	SettingsHeader,
+	SettingsLink,
+	SettingsLoadError,
+} from "../form";
 import type { Tag } from "../tags";
 import { Tags } from "../tags";
 
 export const CreateTeam = () => {
-	const { mutate } = useMutation({
+	const { mutate, isPending } = useMutation({
 		mutationFn: api["/api/dashboard/teams"].post,
 		onSuccess: async (result) => {
 			const response = await result.json();
@@ -40,11 +47,7 @@ export const CreateTeam = () => {
 		<Dialog
 			title="Create a team"
 			description="Add a team to manage project access."
-			trigger={
-				<button type="button" className={dialogStyles.new} aria-label="Create team" title="Create team">
-					<PlusIcon size={24} />
-				</button>
-			}
+			trigger={<IconButton icon={PlusIcon} label="Create team" />}
 		>
 			<form onSubmit={handleSubmit}>
 				<SettingsField label="Team name*">
@@ -52,7 +55,7 @@ export const CreateTeam = () => {
 				</SettingsField>
 				<div className="action-row">
 					<Dialog.Close className="button-secondary">Cancel</Dialog.Close>
-					<button type="submit" className="button-primary">
+					<button type="submit" className="button-primary" disabled={isPending}>
 						Create team
 					</button>
 				</div>
@@ -62,8 +65,8 @@ export const CreateTeam = () => {
 };
 
 export const TeamsTable = () => {
-	const { teams, isLoading, isLoadingError } = useTeams();
-	if (isLoadingError) return <p>Could not load teams.</p>;
+	const { teams, isLoading, error, isLoadingError } = useTeams();
+	if (isLoadingError) return <SettingsLoadError error={error} resource="teams" />;
 	const columns: Column<(typeof teams)[number]>[] = [
 		{
 			id: "name",
@@ -88,9 +91,9 @@ export const TeamSettingsPage = ({ teamId }: { teamId: string }) => {
 };
 
 const TeamSettingsContent = ({ teamId }: { teamId: string }) => {
-	const { teams, isLoading, error } = useTeams();
-	const { users, isLoading: usersLoading, authError: usersError } = useUsers();
-	const { projects, isLoading: projectsLoading, error: projectsError } = useProjects();
+	const { teams, isLoading, error, isLoadingError } = useTeams();
+	const { users, isLoading: usersLoading, isLoadingError: usersFailed, error: usersError } = useUsers();
+	const { projects, isLoading: projectsLoading, isLoadingError: projectsFailed, error: projectsError } = useProjects();
 	const team = teams.find((item) => item.id === teamId);
 	const [name, setName] = useState("");
 	const [members, setMembers] = useState<Tag[]>([]);
@@ -138,7 +141,9 @@ const TeamSettingsContent = ({ teamId }: { teamId: string }) => {
 		});
 	};
 
-	if (error || usersError || projectsError) return <p>Could not load team settings.</p>;
+	if (isLoadingError) return <SettingsLoadError error={error} resource="team settings" />;
+	if (usersFailed) return <SettingsLoadError error={usersError} resource="users" />;
+	if (projectsFailed) return <SettingsLoadError error={projectsError} resource="projects" />;
 	if (isLoading || usersLoading || projectsLoading) return <LoadingSpinner />;
 	if (!team) return <p>Team not found.</p>;
 	if (!initialized) return <LoadingSpinner />;

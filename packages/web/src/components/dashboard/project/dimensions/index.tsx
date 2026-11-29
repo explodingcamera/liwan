@@ -14,7 +14,6 @@ import {
 	TagIcon,
 } from "lucide-react";
 
-import { LoadingSpinner } from "@/components/ui/loading";
 import type { Dimension, DimensionTableRow, Metric } from "@/constants";
 import { dimensionNames, eventMetricName } from "@/constants";
 import { useDimension } from "@/hooks/api";
@@ -23,6 +22,7 @@ import { getDimensionFilter, type ProjectQuery } from "..";
 import type { ComparisonRow } from "../comparison";
 import { BrowserIcon, CountryFlag, MobileDeviceIcon, OrientationIcon, OSIcon, ReferrerIcon } from "../icons";
 import { formatMetricVal, isMetricImprovement } from "../metric-format";
+import { ReportOverlay } from "../report-overlay";
 import { DimensionMetricValue } from "./metric-value";
 import { DetailsModal } from "./modal";
 import { ReportPagination, useReportPagination } from "./pagination";
@@ -165,6 +165,7 @@ export const DimensionTable = (props: DimensionProps) => {
 		...props.query,
 	});
 	const { data, biggest, isLoading, error } = report;
+	const failed = !isLoading && !!error;
 	const { pageRows, hasPages, previous, next } = useReportPagination(
 		data,
 		props.query,
@@ -173,25 +174,20 @@ export const DimensionTable = (props: DimensionProps) => {
 
 	return (
 		<>
-			<div className={styles.dimensionTable} aria-busy={isLoading}>
-				{isLoading && (
-					<div className={styles.loadingOverlay} data-no-delay={!data}>
-						<LoadingSpinner immediate />
-					</div>
-				)}
+			<div className={styles.dimensionTable} aria-busy={isLoading} inert={failed}>
+				<ReportOverlay loading={isLoading} delayed={!!data} />
 				{pageRows?.map((d) => (
 					<DimensionRow key={d.dimensionValue} {...props} row={d} biggest={biggest} />
 				))}
-				{!isLoading && (error || pageRows?.length === 0) && (
-					<div className={styles.dimensionEmpty}>
-						<div>{error ? "Could not load this breakdown." : "No data available"}</div>
-					</div>
+				{!isLoading && !error && pageRows?.length === 0 && (
+					<div className={styles.dimensionEmpty}>No data available</div>
 				)}
 			</div>
-			<div className={styles.cardFooter}>
+			<div className={styles.cardFooter} inert={failed}>
 				<DetailsModal {...props} report={report} />
 				{hasPages && !error && <ReportPagination previous={previous} next={next} />}
 			</div>
+			<ReportOverlay className={styles.reportError} error={failed ? "Could not load this breakdown." : undefined} />
 		</>
 	);
 };

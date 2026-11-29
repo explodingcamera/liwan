@@ -1,0 +1,24 @@
+.button {
+  width: 2rem;
+  height: 2rem;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-icon);
+  box-shadow: none;
+}
+
+.button:hover:not(:disabled) {
+  background: transparent;
+  color: var(--text-icon);
+  opacity: 0.68;
+  box-shadow: none;
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}

@@ -6,9 +6,9 @@ import { Menu } from "@base-ui/react/menu";
 import { CalendarDaysIcon } from "lucide-react";
 
 import type { DateRange } from "@/api/ranges.ts";
-import { LoadingSpinner } from "@/components/ui/loading";
 import type { GraphInterval, GraphResponse, Metric } from "@/constants.ts";
 import type { ComparisonRange } from "../comparison";
+import { ReportOverlay } from "../report-overlay";
 
 const LineGraphInner = lazy(() => import("./linegraph.tsx").then(({ LineGraph }) => ({ default: LineGraph })));
 const intervalLabels = {
@@ -58,11 +58,12 @@ export const LineGraph = ({
 
 	return (
 		<div className={styles.graphContainer}>
-			{hasError && (
-				<div className={styles.error} role="alert">
-					Could not load the chart. Try another date range or resolution.
-				</div>
-			)}
+			<ReportOverlay
+				loading={loading}
+				delayed={!isLoading}
+				label={isLoading ? "Loading graph" : "Updating graph"}
+				error={hasError ? "Could not load the chart. Try another date range or resolution." : undefined}
+			/>
 			{onSelectInterval && availableIntervals && (
 				<Menu.Root>
 					<Menu.Trigger
@@ -91,32 +92,7 @@ export const LineGraph = ({
 					</Menu.Portal>
 				</Menu.Root>
 			)}
-			{loading && (
-				<div
-					className={styles.updatingOverlay}
-					role="status"
-					aria-busy="true"
-					aria-label={isLoading ? "Loading graph" : "Updating graph"}
-					data-no-delay={isLoading}
-				>
-					<LoadingSpinner immediate />
-				</div>
-			)}
-			<Suspense
-				fallback={
-					loading ? null : (
-						<div
-							className={styles.updatingOverlay}
-							role="status"
-							aria-busy="true"
-							aria-label="Loading graph"
-							data-no-delay="true"
-						>
-							<LoadingSpinner immediate />
-						</div>
-					)
-				}
-			>
+			<Suspense fallback={loading || hasError ? null : <ReportOverlay loading label="Loading graph" />}>
 				<LineGraphInner
 					data={data ?? []}
 					title={title}
