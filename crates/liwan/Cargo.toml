@@ -35,7 +35,7 @@ md-5 = { version = "0.11.0" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0" }
 subtle = { version = "2.6", default-features = false }
-tar-codec = "0.0.17"
+tar-codec = "0.0.18"
 zstd = { version = "0.14", default-features = false }
 
 # general

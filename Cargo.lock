@@ -107,9 +107,9 @@ dependencies = [
 
 [[package]]
 name = "archive-trait"
-version = "0.0.17"
+version = "0.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "24ed9d753c6bf6ad6855ea6295df8aa0828bc9ee091633b49fe240402b3eb664"
+checksum = "53f50fcbc4079db999da03e10f4f1aa2661d77de78b49e816573107d7d2354ee"
 dependencies = [
  "cap-std",
  "thiserror",
@@ -518,9 +518,9 @@ dependencies = [
 
 [[package]]
 name = "blake3"
-version = "1.8.8"
+version = "1.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "64c0e36294adc8db531500e3f2b8ec75c4af9177271e9c6d33f93609d56e57cd"
+checksum = "68fe79e887dd9b3d00ffb29973ff39df3d99b81e6fefbde49636989bd56264d6"
 dependencies = [
  "arrayvec",
  "cc",
@@ -2014,7 +2014,7 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
 name = "liwan"
-version = "1.8.1"
+version = "1.9.0"
 dependencies = [
  "ahash",
  "aide",
@@ -3306,9 +3306,9 @@ dependencies = [
 
 [[package]]
 name = "sha2"
-version = "0.11.2"
+version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5b0e5c7d67bc53f435386b2130fdc900488c5703770f6d8a4633060e34288a27"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
 dependencies = [
  "cfg-if",
  "cpufeatures",
@@ -3508,9 +3508,9 @@ dependencies = [
 
 [[package]]
 name = "tar-codec"
-version = "0.0.17"
+version = "0.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4cac8b1341c7c68ea322a9c155ccdb09d32b1526be8da22c20b8cb3323814c98"
+checksum = "57e49f65fba3d570e68ef8130a09ed553e6ab88d2596488e0a6d8e2fb0fc679f"
 dependencies = [
  "archive-trait",
  "tar-framing",
@@ -3520,9 +3520,9 @@ dependencies = [
 
 [[package]]
 name = "tar-framing"
-version = "0.0.17"
+version = "0.0.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c07c818ffdfc87f607073f986b6167218bc9e05d54ecec4d50299a949e09feb1"
+checksum = "33e7456b6adc17327405b2c68a8725b129ce4c540f04cfa56a4ba69a04268566"
 dependencies = [
  "thiserror",
  "tokio",

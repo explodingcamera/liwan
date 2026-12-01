@@ -4,7 +4,7 @@ Thank you for contributing to Liwan. For small fixes, you can open a pull reques
 
 Pull requests should target the `main` branch. If you submit a pull request from a fork, [allow maintainers to edit the branch](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/working-with-forks/allowing-changes-to-a-pull-request-branch-created-from-a-fork).
 
-All contributors must follow the [Code of Conduct](./CODE_OF_CONDUCT.md).
+All contributors must follow the [Code of Conduct](https://github.com/explodingcamera/liwan?tab=coc-ov-file).
 
 ## AI-assisted contributions
 

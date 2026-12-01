@@ -42,7 +42,11 @@ Set `window.liwanProperties` before loading the tracker to include properties on
 <script>
   window.liwanProperties = { plan: "pro" };
 </script>
-<script type="module" src="https://liwan.example.com/script.js" data-entity="example"></script>
+<script
+  type="module"
+  src="https://liwan.example.com/script.js"
+  data-entity="example"
+></script>
 ```
 
 When importing the tracker, use `setProperties()` to update defaults. Set a key to `null` to remove it:
@@ -147,7 +151,10 @@ export type EventOptions = {
   properties?: EventProperties;
 };
 
-export type EventProperties = Record<string, string | number | boolean | null | undefined>;
+export type EventProperties = Record<
+  string,
+  string | number | boolean | null | undefined
+>;
 
 /** Set default properties for subsequent events. Pass `null` to remove a property. */
 export function setProperties(properties: EventProperties): void;
@@ -162,7 +169,7 @@ export function setProperties(properties: EventProperties): void;
  */
 export function event(
   name: string = "pageview",
-  options?: EventOptions
+  options?: EventOptions,
 ): Promise<void>;
 
 /**

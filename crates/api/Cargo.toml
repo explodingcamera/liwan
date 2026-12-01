@@ -2,7 +2,7 @@
 name = "liwan-api"
 version = "0.2.0"
 edition.workspace = true
-rust-version.workspace = true
+rust-version = "1.99"
 description = "Rust client for the Liwan API"
 homepage.workspace = true
 repository.workspace = true

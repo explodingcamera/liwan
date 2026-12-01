@@ -4,9 +4,9 @@ members = ["crates/*"]
 default-members = ["crates/liwan"]
 
 [workspace.package]
-version = "1.8.1"
+version = "1.9.0"
 edition = "2024"
-rust-version = "1.99"
+rust-version = "1.100"
 homepage = "https://liwan.dev"
 repository = "https://github.com/explodingcamera/liwan"
 license = "Apache-2.0"

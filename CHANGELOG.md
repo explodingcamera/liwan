@@ -16,11 +16,7 @@ The format is roughly based on the output of `git-cliff` and this project adhere
 Since this is not a library, this changelog focuses on the changes that are relevant to the end-users. For a detailed list of changes, see the commit history, which adheres to [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). New releases are created automatically when a new tag is pushed (Commit message: chore(release): vX.X.X).
 -->
 
-## [Unreleased]
-
-### Breaking Changes
-
-- `session_duration` (`LIWAN_SESSION_DURATION`) no longer accepts months or years. Use a fixed duration such as `30d` instead.
+## [v1.9.0] - 2026-12-01
 
 ### Features
 
@@ -28,10 +24,10 @@ Since this is not a library, this changelog focuses on the changes that are rele
 - Dashboard date range can now be compared with the previous period, last week, last year, or a custom start date. See the comparison in graphs, summary metrics, and breakdowns.
 - Added per-page live visitor counts breakdowns
 - Added pagination to Dashboard report cards
-- Improved the dashboard layout and world map, including map zooming and panning.
-- Switched the web interface to Google Sans Flex.
-- Switched to Font Awesome brand icons and added logos for Microsoft Edge and Windows.
-- Updated to DuckDB 2.0.1. Upgrading the event database's storage format is optional. To upgrade it, stop Liwan and run `liwan upgrade-duckdb`. The command keeps the original file as a `.old` backup. Older Liwan versions may not be able to open the upgraded file.
+- Improved the settings, dashboard layout and world map
+- Switched the web interface to Google Sans Flex
+- Switched to Font Awesome brand icons and added logos for Microsoft Edge and Windows
+- Updated to DuckDB 2.0.1. Upgrading the event database's storage format is optional. To upgrade it, stop Liwan and run `liwan upgrade-duckdb`.
 - Added DuckDB settings for periodic checkpoints (`checkpoint_interval`, off by default), automatic checkpoints based on write-ahead log size (`checkpoint_threshold`), and query spill storage (`temp_directory` and `max_temp_directory_size`).
 
 ### Bug Fixes
@@ -41,6 +37,10 @@ Since this is not a library, this changelog focuses on the changes that are rele
 - Fixed custom property presence filters for events with no properties.
 - Improved handling of daylight saving transitions in dashboard graphs and daily visitor grouping.
 - Kept GeoIP lookups available during MaxMind database updates and allowed failed updates to retry.
+
+### Breaking Changes
+
+- `session_duration` (`LIWAN_SESSION_DURATION`) no longer accepts months or years. Use a fixed duration such as `30d` instead.
 
 ## [v1.8.2] - 2026-10-29
 
