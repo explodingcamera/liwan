@@ -2,7 +2,7 @@ import tooltipStyles from "../hover-tooltip.module.css";
 import styles from "./map.module.css";
 
 import type { CSSProperties, MouseEvent } from "react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { select } from "d3-selection";
 import type { D3ZoomEvent, ZoomBehavior } from "d3-zoom";
 import { zoom as d3Zoom, zoomIdentity } from "d3-zoom";
@@ -15,7 +15,7 @@ import { cls } from "@/utils";
 import geo from "../../../../../../../data/geo.json";
 import { CountryFlag } from "../icons";
 import { formatMetricVal } from "../metric-format";
-import { createMapFeatures, lensOffset, lensScale, type MapTopology, mapSize } from "./paths";
+import { createMapFeatures, type MapTopology, mapSize } from "./paths";
 
 const features = createMapFeatures(geo as MapTopology);
 const initialZoom = zoomIdentity
@@ -39,35 +39,7 @@ const getCountries = (data: DimensionTableRow[]) => {
 export const Worldmap = ({ metric, data }: { metric: Metric; data?: DimensionTableRow[] }) => {
 	const svgRef = useRef<SVGSVGElement | null>(null);
 	const countriesRef = useRef<SVGGElement | null>(null);
-	const displacementRef = useRef<SVGFEDisplacementMapElement | null>(null);
-	const displacementScale = useRef(lensScale);
 	const panning = useRef(false);
-	const lensId = useId();
-	const [lensTexture, setLensTexture] = useState<string>();
-
-	useEffect(() => {
-		const canvas = document.createElement("canvas");
-		canvas.width = 64;
-		canvas.height = 40;
-		const context = canvas.getContext("2d");
-		if (!context) return;
-
-		const image = context.createImageData(canvas.width, canvas.height);
-		for (let y = 0; y < canvas.height; y++) {
-			for (let x = 0; x < canvas.width; x++) {
-				const offset = lensOffset(
-					((x + 0.5) * mapSize.width) / canvas.width,
-					((y + 0.5) * mapSize.height) / canvas.height,
-				);
-				const index = (y * canvas.width + x) * 4;
-				image.data[index] = (0.5 + offset.x) * 255;
-				image.data[index + 1] = (0.5 + offset.y) * 255;
-				image.data[index + 3] = 255;
-			}
-		}
-		context.putImageData(image, 0, 0);
-		setLensTexture(canvas.toDataURL());
-	}, []);
 
 	const [moved, setMoved] = useState(false);
 	const movedRef = useRef(false);
@@ -101,11 +73,6 @@ export const Worldmap = ({ metric, data }: { metric: Metric; data?: DimensionTab
 				cancelAnimationFrame(frame);
 				frame = requestAnimationFrame(() => {
 					countriesLayer.setAttribute("transform", transform.toString());
-					const scale = lensScale * Math.max(1, initialZoom.k / transform.k);
-					if (scale !== displacementScale.current) {
-						displacementScale.current = scale;
-						displacementRef.current?.setAttribute("scale", String(scale));
-					}
 				});
 				const hasMoved =
 					transform.k !== initialZoom.k || transform.x !== initialZoom.x || transform.y !== initialZoom.y;
@@ -131,24 +98,8 @@ export const Worldmap = ({ metric, data }: { metric: Metric; data?: DimensionTab
 
 	const moveTooltip = (event: MouseEvent<SVGSVGElement>) => {
 		if (panning.current) return;
-		const { clientX, clientY, currentTarget: svg } = event;
-		let point = new DOMPoint(clientX, clientY);
-		const matrix = lensTexture && svg.getScreenCTM();
-		if (matrix) {
-			// SVG filters leave hit targets unchanged. Sample the same source position as the lens.
-			const local = point.matrixTransform(matrix.inverse());
-			if (local.x < 0 || local.x > mapSize.width || local.y < 0 || local.y > mapSize.height) {
-				setCurrentLocation(null);
-				return;
-			}
-			const offset = lensOffset(local.x, local.y);
-			point = new DOMPoint(
-				local.x + displacementScale.current * offset.x,
-				local.y + displacementScale.current * offset.y,
-			).matrixTransform(matrix);
-		}
-		const path = document.elementFromPoint(point.x, point.y)?.closest<SVGPathElement>("[data-map-country]");
-		const location = path && svg.contains(path) ? features[Number(path.dataset.mapCountry)] : null;
+		const { clientX, clientY, target } = event;
+		const location = target instanceof SVGPathElement ? (features[Number(target.dataset.mapCountry)] ?? null) : null;
 		setCurrentLocation(location);
 		if (!location) return;
 		refs.setPositionReference({ getBoundingClientRect: () => new DOMRect(clientX, clientY, 0, 0) });
@@ -204,23 +155,8 @@ export const Worldmap = ({ metric, data }: { metric: Metric; data?: DimensionTab
 				onMouseLeave={() => setCurrentLocation(null)}
 			>
 				<title>World map</title>
-				<defs>
-					<filter id={lensId} x={0} y={0} {...mapSize} filterUnits="userSpaceOnUse" colorInterpolationFilters="sRGB">
-						<feImage href={lensTexture} {...mapSize} preserveAspectRatio="none" result="lens" />
-						<feDisplacementMap
-							ref={displacementRef}
-							in="SourceGraphic"
-							in2="lens"
-							scale={lensScale}
-							xChannelSelector="R"
-							yChannelSelector="G"
-						/>
-					</filter>
-				</defs>
-				<g filter={lensTexture ? `url(#${lensId})` : undefined}>
-					<g ref={countriesRef} transform={initialZoom.toString()}>
-						{landmasses}
-					</g>
+				<g ref={countriesRef} transform={initialZoom.toString()}>
+					{landmasses}
 				</g>
 			</svg>
 
