@@ -64,7 +64,8 @@ export default defineConfig({
 		plugins: [
 			license({
 				thirdParty: {
-					allow: "(MIT OR Apache-2.0 OR ISC OR BSD-3-Clause OR 0BSD OR CC0-1.0 OR Unlicense OR (CC-BY-4.0 AND MIT))",
+					allow:
+						"(MIT OR Apache-2.0 OR ISC OR BSD-2-Clause OR BSD-3-Clause OR 0BSD OR CC0-1.0 OR Unlicense OR (CC-BY-4.0 AND MIT))",
 					output: {
 						file: path.join(dirname, "../../", "data", "licenses-npm.json"),
 						template: (dependencies) => JSON.stringify(dependencies),

@@ -5,7 +5,8 @@ use anyhow::{Context, Result};
 use arc_swap::ArcSwap;
 use duckdb::{Connection, Result as DuckResult, params};
 use futures_util::{FutureExt, StreamExt};
-use jiff::{SignedDuration, Timestamp, tz::TimeZone};
+use jiff::tz::{Offset, TimeZone};
+use jiff::{SignedDuration, Timestamp};
 use rand::distr::{SampleString, StandardUniform};
 use tokio::sync::mpsc::Receiver;
 use tokio_util::time::DelayQueue;
@@ -41,7 +42,11 @@ impl LiwanEvents {
         let daily_salt: (String, Timestamp) = {
             tracing::debug!("Loading visitor group salt");
             sqlite.get()?.query_row("select salt, updated_at from salts where id = 1", [], |row| {
-                Ok((row.get(0)?, row.get::<_, SqlTimestamp>(1)?.0))
+                let updated_at = row.get(1).or_else(|timestamp_error| {
+                    // The initial migration and SQLite's datetime() default omit the UTC offset.
+                    Offset::UTC.to_timestamp(row.get(1)?).map_err(|_| timestamp_error)
+                })?;
+                Ok((row.get(0)?, updated_at))
             })?
         };
         Ok(Self {
@@ -64,7 +69,7 @@ impl LiwanEvents {
             let conn = self.sqlite.get()?;
             conn.execute(
                 "update salts set salt = :salt, updated_at = :updated_at where id = 1",
-                rusqlite::named_params! { ":salt": &new_salt, ":updated_at": SqlTimestamp(now) },
+                rusqlite::named_params! { ":salt": &new_salt, ":updated_at": now },
             )?;
             self.daily_salt.store((new_salt.clone(), now).into());
             Ok(new_salt)

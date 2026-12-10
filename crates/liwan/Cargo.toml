@@ -25,7 +25,7 @@ name = "reports"
 # async/concurrency
 arc-swap = "1.9"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
-quick_cache = { version = "0.7" }
+quick_cache = { version = "0.8" }
 tokio = { version = "1.54", default-features = false, features = ["fs", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-util = { version = "0.7", features = ["io", "time"] }
 
@@ -35,7 +35,7 @@ md-5 = { version = "0.11.0" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0" }
 subtle = { version = "2.6", default-features = false }
-tar-codec = "0.0.18"
+tar-codec = "0.0.21"
 zstd = { version = "0.14", default-features = false }
 
 # general
@@ -52,7 +52,7 @@ argon2 = { version = "0.6.0", features = [] }
 async-compression = { version = "0.4", default-features = false, features = ["gzip", "tokio"] }
 blake3 = { version = "1.8" }
 config = { version = "0.15", default-features = false, features = ["toml"] }
-jiff = { version = "1.0.3", default-features = false, features = ["serde", "std", "tz-system", "tzdb-bundle-always"] }
+jiff = { version = "1.1.1", default-features = false, features = ["serde", "std", "tz-system", "tzdb-bundle-always"] }
 nix = { version = "0.32", features = ["user"] }
 rand = { version = "0.10", default-features = false, features = ["std", "thread_rng"] }
 tracing = { version = "0.1", default-features = false, features = ["std"] }
@@ -68,7 +68,7 @@ axum = { version = "0.8", default-features = false, features = [
 ] }
 axum-extra = { version = "0.12", default-features = false, features = ["cookie"] }
 bottlecap-tower = { version = "0.2.0", features = ["axum"] }
-http = "1.5"
+http = "1.6"
 ipnet = "2.12"
 oauth2 = { git = "https://github.com/explodingcamera-contrib/oauth2-rs", default-features = false }
 openidconnect = { git = "https://github.com/explodingcamera-contrib/openidconnect-rs", default-features = false }
@@ -94,7 +94,7 @@ r2d2 = { version = "0.8", default-features = false }
 refinery = { version = "0.10", default-features = false }
 refinery-core = { version = "0.10", default-features = false }
 rsntp = { version = "4.1.2", default-features = false, features = ["async"] }
-rusqlite = { version = "0.43", features = ["bundled", "modern_sqlite"] }
+rusqlite = { version = "0.44", features = ["bundled", "collation", "jiff"] }
 
 [dev-dependencies]
 criterion = { version = "0.8", default-features = false }

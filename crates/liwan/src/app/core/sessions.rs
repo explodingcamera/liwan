@@ -1,5 +1,4 @@
 use crate::app::{SqlitePool, models};
-use crate::utils::timestamp::SqlTimestamp;
 use anyhow::Result;
 use jiff::{SignedDuration, Timestamp};
 use rusqlite::OptionalExtension;
@@ -40,15 +39,7 @@ impl LiwanSessions {
             "insert into sessions (id, username, expires_at, last_used_at, country, city, device)
              values (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         )?;
-        stmt.execute((
-            session_id,
-            username,
-            SqlTimestamp(expires_at),
-            SqlTimestamp(Timestamp::now()),
-            country,
-            city,
-            device,
-        ))?;
+        stmt.execute((session_id, username, expires_at, Timestamp::now(), country, city, device))?;
         Ok(())
     }
 
@@ -60,17 +51,17 @@ impl LiwanSessions {
 
         let user = conn
             .query_row(
-                "select u.username, u.role, s.last_used_at from sessions s join users u on lower(u.username) = lower(s.username) where s.id = ? and s.expires_at > ?",
-                (session_id, SqlTimestamp(now)),
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, Option<SqlTimestamp>>(2)?)),
+                "select u.username, u.role, s.last_used_at from sessions s join users u on lower(u.username) = lower(s.username) where s.id = ? and s.expires_at collate timestamp > ?",
+                (session_id, now),
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, Option<Timestamp>>(2)?)),
             )
             .optional()?;
         let Some((username, role, last_used_at)) = user else { return Ok(None) };
         let cutoff = now - SignedDuration::from_mins(5);
-        if last_used_at.is_none_or(|last| last.0 < cutoff)
+        if last_used_at.is_none_or(|last| last < cutoff)
             && let Err(error) = conn.execute(
-                "update sessions set last_used_at = ?1 where id = ?2 and (last_used_at is null or last_used_at < ?3)",
-                (SqlTimestamp(now), session_id, SqlTimestamp(cutoff)),
+                "update sessions set last_used_at = ?1 where id = ?2 and (last_used_at is null or last_used_at collate timestamp < ?3)",
+                (now, session_id, cutoff),
             )
         {
             tracing::warn!(%error, "Failed to record session activity");
@@ -137,13 +128,13 @@ impl LiwanSessions {
         let conn = self.pool.get()?;
         let mut stmt = conn.prepare_cached(
             "select id, last_used_at, country, city, device, id = ?1 as is_current from sessions
-             where lower(username) = lower(?2) and expires_at > ?3
-             order by is_current desc, last_used_at desc, expires_at desc, id",
+             where lower(username) = lower(?2) and expires_at collate timestamp > ?3
+             order by is_current desc, last_used_at collate timestamp desc, expires_at collate timestamp desc, id",
         )?;
-        let rows = stmt.query_map(rusqlite::params![current_id, username, SqlTimestamp(Timestamp::now())], |row| {
+        let rows = stmt.query_map((current_id, username, Timestamp::now()), |row| {
             Ok(ActiveSession {
                 token: row.get(0)?,
-                last_used_at: row.get::<_, Option<SqlTimestamp>>(1)?.map(|time| time.0),
+                last_used_at: row.get(1)?,
                 country: row.get(2)?,
                 city: row.get(3)?,
                 device: row.get(4)?,
@@ -178,7 +169,7 @@ impl LiwanSessions {
     pub fn delete(&self, session_id: &str) -> Result<()> {
         let conn = self.pool.get()?;
         let mut stmt = conn.prepare_cached("update sessions set expires_at = :expires_at where id = :id")?;
-        stmt.execute(rusqlite::named_params! { ":expires_at": SqlTimestamp(Timestamp::now()), ":id": session_id })?;
+        stmt.execute(rusqlite::named_params! { ":expires_at": Timestamp::now(), ":id": session_id })?;
         Ok(())
     }
 }

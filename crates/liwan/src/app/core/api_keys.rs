@@ -1,6 +1,5 @@
 use std::collections::HashSet;
 
-use crate::utils::timestamp::SqlTimestamp;
 use anyhow::{Result, bail};
 use jiff::Timestamp;
 use rand::distr::{Alphanumeric, SampleString};
@@ -52,7 +51,7 @@ impl LiwanApiKeys {
         let tx = conn.transaction()?;
         tx.execute(
             "insert into api_keys (id, secret_hash, display_name, permissions_json, created_at, expires_at) values (?, ?, ?, ?, ?, ?)",
-            rusqlite::params![id, secret_hash, display_name, permissions_json, SqlTimestamp(created_at), expires_at.map(SqlTimestamp)],
+            rusqlite::params![id, secret_hash, display_name, permissions_json, created_at, expires_at],
         )?;
         set_access(&tx, &id, entities, projects, permissions)?;
         tx.commit()?;
@@ -120,7 +119,7 @@ impl LiwanApiKeys {
         let tx = conn.transaction()?;
         tx.execute(
             "update api_keys set secret_hash = ?, expires_at = ?, last_used_at = null where id = ?",
-            rusqlite::params![hash, expires_at.map(SqlTimestamp), key_id],
+            rusqlite::params![hash, expires_at, key_id],
         )?;
         let Some(key) = query_keys(&tx, "where id = ?", [key_id])?.pop() else { return Ok(None) };
         tx.commit()?;
@@ -134,8 +133,8 @@ impl LiwanApiKeys {
         self.pool.get()?.execute(
             "update api_keys set created_at = ?, expires_at = ? where id = ?",
             rusqlite::params![
-                SqlTimestamp(now - jiff::SignedDuration::from_hours(192)),
-                SqlTimestamp(now - jiff::SignedDuration::from_hours(24)),
+                now - jiff::SignedDuration::from_hours(192),
+                now - jiff::SignedDuration::from_hours(24),
                 key_id
             ],
         )?;
@@ -159,8 +158,8 @@ impl LiwanApiKeys {
                      (select json_group_array(entity_id) from api_key_entities where key_id = api_keys.id),
                      permissions_json, all_entities, all_projects,
                      (select json_group_array(project_id) from api_key_projects where key_id = api_keys.id)
-                 from api_keys where secret_hash = ? and (expires_at is null or expires_at > ?)",
-                rusqlite::params![id.as_str(), SqlTimestamp(Timestamp::now())],
+                 from api_keys where secret_hash = ? and (expires_at is null or expires_at collate timestamp > ?)",
+                rusqlite::params![id.as_str(), Timestamp::now()],
                 |row| {
                     Ok((
                         row.get::<_, String>(0)?,
@@ -190,10 +189,7 @@ impl LiwanApiKeys {
                 permitted_entities.insert(row?);
             }
         }
-        conn.execute(
-            "update api_keys set last_used_at = ? where id = ?",
-            rusqlite::params![SqlTimestamp(Timestamp::now()), id],
-        )?;
+        conn.execute("update api_keys set last_used_at = ? where id = ?", rusqlite::params![Timestamp::now(), id])?;
         Ok(Some(ApiKeyAccess {
             id,
             access: Access {
@@ -214,7 +210,7 @@ fn query_keys(conn: &Connection, filter: &str, params: impl rusqlite::Params) ->
         "select id, display_name, created_at, expires_at, last_used_at, permissions_json, all_entities,
             (select json_group_array(entity_id) from api_key_entities where key_id = api_keys.id), all_projects,
             (select json_group_array(project_id) from api_key_projects where key_id = api_keys.id)
-         from api_keys {filter} order by created_at desc"
+         from api_keys {filter} order by created_at collate timestamp desc"
     ))?;
     let mut rows = stmt.query(params)?;
     let mut keys = Vec::new();
@@ -222,9 +218,9 @@ fn query_keys(conn: &Connection, filter: &str, params: impl rusqlite::Params) ->
         keys.push(ApiKey {
             id: row.get(0)?,
             display_name: row.get(1)?,
-            created_at: row.get::<_, SqlTimestamp>(2)?.0,
-            expires_at: row.get::<_, Option<SqlTimestamp>>(3)?.map(|timestamp| timestamp.0),
-            last_used_at: row.get::<_, Option<SqlTimestamp>>(4)?.map(|timestamp| timestamp.0),
+            created_at: row.get(2)?,
+            expires_at: row.get(3)?,
+            last_used_at: row.get(4)?,
             permissions: serde_json::from_str(&row.get::<_, String>(5)?)?,
             entities: AccessScope::from_db(row.get(6)?, &row.get::<_, String>(7)?)?,
             projects: AccessScope::from_db(row.get(8)?, &row.get::<_, String>(9)?)?,

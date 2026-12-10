@@ -95,14 +95,13 @@ impl rusqlite::types::FromSql for ProjectVisibility {
 }
 
 impl rusqlite::types::ToSql for ProjectVisibility {
-    fn to_sql(&self) -> rusqlite::Result<rusqlite::types::ToSqlOutput<'_>> {
-        Ok(match self {
+    fn to_sql(&self, assign: rusqlite::types::Assign<'_>) -> rusqlite::Result<()> {
+        assign.assign_transient_text(match self {
             Self::Private => "private",
             Self::Public => "public",
             Self::Unlisted => "unlisted",
             Self::Internal => "internal",
-        }
-        .into())
+        })
     }
 }
 
