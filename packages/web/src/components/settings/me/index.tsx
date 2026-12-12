@@ -39,11 +39,10 @@ const AccountSessions = () => {
 		error,
 	} = useQuery({
 		queryKey: sessionsKey,
-		queryFn: () => api["/api/dashboard/auth/me/sessions"].get().json(),
+		queryFn: () => api["/api/internal/me/sessions"].get().json(),
 	});
 	const revoke = useMutation({
-		mutationFn: (id: string) =>
-			api["/api/dashboard/auth/me/sessions/{session_id}"].delete({ params: { session_id: id } }),
+		mutationFn: (id: string) => api["/api/internal/me/sessions/{session_id}"].delete({ params: { session_id: id } }),
 		onSuccess: async () => {
 			await queryClient.invalidateQueries({ queryKey: sessionsKey });
 			createToast("Session signed out", "success");
@@ -120,7 +119,7 @@ export const MyAccount = () => {
 	const username = queriedUsername ?? getUsername();
 
 	const profile = useMutation({
-		mutationFn: (displayName: string) => api["/api/dashboard/auth/me/profile"].put({ json: { displayName } }),
+		mutationFn: (displayName: string) => api["/api/internal/me"].patch({ json: { displayName } }),
 		onSuccess: async () => {
 			await refetch();
 			setNameDraft(undefined);
@@ -131,7 +130,7 @@ export const MyAccount = () => {
 	});
 
 	const { mutate, isPending } = useMutation({
-		mutationFn: api["/api/dashboard/auth/me/password"].put,
+		mutationFn: api["/api/internal/me/password"].put,
 		onSuccess: () => {
 			createToast("Password updated", "success");
 			setPasswordOpen(false);
@@ -140,7 +139,7 @@ export const MyAccount = () => {
 		onError: (error) => createToast(error.message, "error"),
 	});
 	const deleteAccount = useMutation({
-		mutationFn: () => api["/api/dashboard/auth/me"].delete(),
+		mutationFn: () => api["/api/internal/me"].delete(),
 		onSuccess: () => {
 			queryClient.clear();
 			window.location.assign(appPath("/"));

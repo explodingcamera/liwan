@@ -77,24 +77,32 @@ impl LiwanApiKeys {
         query_keys(&conn, "", [])
     }
 
-    /// Updates a key's display name, access, and permissions.
-    pub fn update(
+    /// Apply changes to an API key without replacing omitted fields.
+    pub fn patch(
         &self,
         key_id: &str,
-        display_name: &str,
-        entities: &AccessScope,
-        projects: &AccessScope,
-        permissions: &[AccessPermission],
+        display_name: Option<&str>,
+        entities: Option<&AccessScope>,
+        projects: Option<&AccessScope>,
+        permissions: Option<&[AccessPermission]>,
     ) -> Result<bool> {
-        let display_name = display_name.trim();
-        validate_display_name(display_name)?;
         let mut conn = self.pool.get()?;
-        let tx = conn.transaction()?;
-        if !tx.prepare_cached("select 1 from api_keys where id = ? limit 1")?.exists([key_id])? {
-            return Ok(false);
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let Some(key) = query_keys(&tx, "where id = ?", [key_id])?.pop() else { return Ok(false) };
+        if let Some(display_name) = display_name {
+            let display_name = display_name.trim();
+            validate_display_name(display_name)?;
+            tx.execute("update api_keys set display_name = ? where id = ?", [display_name, key_id])?;
         }
-        tx.execute("update api_keys set display_name = ? where id = ?", [display_name, key_id])?;
-        set_access(&tx, key_id, entities, projects, permissions)?;
+        if entities.is_some() || projects.is_some() || permissions.is_some() {
+            set_access(
+                &tx,
+                key_id,
+                entities.unwrap_or(&key.entities),
+                projects.unwrap_or(&key.projects),
+                permissions.unwrap_or(&key.permissions),
+            )?;
+        }
         tx.commit()?;
         Ok(true)
     }
@@ -326,12 +334,12 @@ mod tests {
                 .can_access_entity("docs", AccessPermission::EventsBatch)
         );
         app.api_keys
-            .update(
+            .patch(
                 &key.id,
-                "Production",
-                &AccessScope::Selected(vec!["shop".into()]),
-                &AccessScope::Selected(vec![]),
-                &[AccessPermission::EventsBatch],
+                Some("Production"),
+                Some(&AccessScope::Selected(vec!["shop".into()])),
+                Some(&AccessScope::Selected(vec![])),
+                Some(&[AccessPermission::EventsBatch]),
             )
             .unwrap();
         assert_eq!(app.api_keys.all().unwrap()[0].display_name, "Production");
@@ -344,12 +352,12 @@ mod tests {
                 .can_access_entity("shop", AccessPermission::EventsBatch)
         );
         app.api_keys
-            .update(
+            .patch(
                 &key.id,
-                "Production",
-                &AccessScope::Selected(vec!["shop".into()]),
-                &AccessScope::Selected(vec![]),
-                &[],
+                Some("Production"),
+                Some(&AccessScope::Selected(vec!["shop".into()])),
+                Some(&AccessScope::Selected(vec![])),
+                Some(&[]),
             )
             .unwrap();
         assert!(
@@ -367,12 +375,12 @@ mod tests {
         assert!(app.api_keys.authenticate(&plaintext).unwrap().is_none());
         assert!(app.api_keys.authenticate(&replacement).unwrap().is_some());
         app.api_keys
-            .update(
+            .patch(
                 &key.id,
-                "Production",
-                &AccessScope::All,
-                &AccessScope::Selected(vec![]),
-                &[AccessPermission::EventsBatch],
+                Some("Production"),
+                Some(&AccessScope::All),
+                Some(&AccessScope::Selected(vec![])),
+                Some(&[AccessPermission::EventsBatch]),
             )
             .unwrap();
         assert!(
@@ -406,8 +414,8 @@ mod tests {
                 )
                 .unwrap();
         }
-        app.projects.update_entities("store", &["shop".into()]).unwrap();
-        app.projects.update_entities("site", &["docs".into()]).unwrap();
+        app.projects.patch("store", None, None, None, Some(&["shop".into()])).unwrap();
+        app.projects.patch("site", None, None, None, Some(&["docs".into()])).unwrap();
         let (key, plaintext) = app
             .api_keys
             .create(
@@ -421,18 +429,18 @@ mod tests {
         let access = app.api_keys.authenticate(&plaintext).unwrap().unwrap();
         assert!(access.access.can_access_entity("shop", AccessPermission::EventsBatch));
         assert!(!access.access.can_access_entity("docs", AccessPermission::EventsBatch));
-        app.projects.update_entities("store", &["docs".into()]).unwrap();
+        app.projects.patch("store", None, None, None, Some(&["docs".into()])).unwrap();
         let access = app.api_keys.authenticate(&plaintext).unwrap().unwrap();
         assert!(!access.access.can_access_entity("shop", AccessPermission::EventsBatch));
         assert!(access.access.can_access_entity("docs", AccessPermission::EventsBatch));
 
         app.api_keys
-            .update(
+            .patch(
                 &key.id,
-                "all projects",
-                &AccessScope::Selected(vec![]),
-                &AccessScope::All,
-                &[AccessPermission::EventsBatch],
+                Some("all projects"),
+                Some(&AccessScope::Selected(vec![])),
+                Some(&AccessScope::All),
+                Some(&[AccessPermission::EventsBatch]),
             )
             .unwrap();
         let access = app.api_keys.authenticate(&plaintext).unwrap().unwrap();
@@ -445,12 +453,12 @@ mod tests {
         assert!(app.api_keys.authenticate(&replacement).unwrap().is_some());
         assert!(app.api_keys.all().unwrap()[0].expires_at.is_none());
         app.api_keys
-            .update(
+            .patch(
                 &key.id,
-                "selected project",
-                &AccessScope::Selected(vec![]),
-                &AccessScope::Selected(vec!["site".into()]),
-                &[AccessPermission::EventsBatch],
+                Some("selected project"),
+                Some(&AccessScope::Selected(vec![])),
+                Some(&AccessScope::Selected(vec!["site".into()])),
+                Some(&[AccessPermission::EventsBatch]),
             )
             .unwrap();
         app.projects.delete("site").unwrap();

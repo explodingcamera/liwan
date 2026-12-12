@@ -3,6 +3,7 @@ use crate::utils::hash::{hash_password, verify_password};
 use crate::utils::validate;
 use anyhow::{Result, bail};
 use rusqlite::OptionalExtension;
+use std::collections::HashSet;
 
 #[derive(Clone)]
 pub struct LiwanUsers {
@@ -61,6 +62,61 @@ impl LiwanUsers {
         user.map_err(|_| anyhow::anyhow!("user not found"))
     }
 
+    /// Build a user with their current team grants.
+    pub(crate) fn resolve_access(conn: &rusqlite::Connection, username: String, role: String) -> Result<models::User> {
+        let mut teams = conn.prepare_cached(
+            "select t.all_projects, t.all_entities, t.permissions_json,
+                (select json_group_array(project_id) from team_projects where team_id = t.id),
+                (select json_group_array(entity_id) from team_entities where team_id = t.id)
+             from teams t join team_users tu on tu.team_id = t.id where tu.username = ?",
+        )?;
+        let rows = teams.query_map([&username], |row| {
+            Ok((
+                row.get::<_, bool>(0)?,
+                row.get::<_, bool>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+            ))
+        })?;
+        let mut projects = HashSet::new();
+        let mut entities = HashSet::new();
+        let mut all_projects = false;
+        let mut all_entities = false;
+        let mut permissions = HashSet::new();
+        for row in rows {
+            let (team_all_projects, team_all_entities, granted, project_ids, entity_ids) = row?;
+            if serde_json::from_str::<HashSet<models::AccessPermission>>(&granted)?
+                .contains(&models::AccessPermission::ProjectRead)
+            {
+                permissions.insert(models::AccessPermission::ProjectRead);
+                all_projects |= team_all_projects;
+                if !team_all_projects {
+                    projects.extend(serde_json::from_str::<Vec<String>>(&project_ids)?);
+                }
+            }
+            all_entities |= team_all_entities;
+            if !team_all_entities {
+                entities.extend(serde_json::from_str::<Vec<String>>(&entity_ids)?);
+            }
+        }
+
+        let access = models::Access {
+            projects: if all_projects {
+                models::AccessScope::All
+            } else {
+                models::AccessScope::Selected(projects.into_iter().collect())
+            },
+            entities: if all_entities {
+                models::AccessScope::All
+            } else {
+                models::AccessScope::Selected(entities.into_iter().collect())
+            },
+            permissions,
+        };
+        Ok(models::User { username, role: role.try_into().unwrap_or_default(), access })
+    }
+
     /// Get all users
     pub fn all(&self) -> Result<Vec<ListedUser>> {
         let conn = self.pool.get()?;
@@ -95,31 +151,35 @@ impl LiwanUsers {
         Ok(())
     }
 
-    /// Update a user's role and team memberships atomically.
-    pub fn update(&self, username: &str, role: models::UserRole, team_ids: &[String]) -> Result<bool> {
+    /// Apply changes to a user's role and memberships atomically.
+    pub fn patch(&self, username: &str, role: Option<models::UserRole>, team_ids: Option<&[String]>) -> Result<bool> {
         let mut conn = self.pool.get()?;
         let tx = conn.transaction()?;
-        if tx.execute("update users set role = ? where username = ?", rusqlite::params![role.to_string(), username])?
-            == 0
+        if tx.execute(
+            "update users set role = coalesce(?1, role) where username = ?2",
+            rusqlite::params![role.map(|role| role.to_string()), username],
+        )? == 0
         {
             return Ok(false);
         }
-        let team_ids_json = serde_json::to_string(team_ids)?;
-        let missing: Option<String> = tx
-            .query_row(
-                "select value from json_each(?) where value not in (select id from teams) limit 1",
-                [&team_ids_json],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if let Some(team_id) = missing {
-            bail!("team not found: {team_id}");
+        if let Some(team_ids) = team_ids {
+            let team_ids_json = serde_json::to_string(team_ids)?;
+            let missing: Option<String> = tx
+                .query_row(
+                    "select value from json_each(?) where value not in (select id from teams) limit 1",
+                    [&team_ids_json],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if let Some(team_id) = missing {
+                bail!("team not found: {team_id}");
+            }
+            tx.execute("delete from team_users where username = ?", [username])?;
+            tx.execute(
+                "insert into team_users (team_id, username) select distinct value, ? from json_each(?)",
+                rusqlite::params![username, team_ids_json],
+            )?;
         }
-        tx.execute("delete from team_users where username = ?", [username])?;
-        tx.execute(
-            "insert into team_users (team_id, username) select distinct value, ? from json_each(?)",
-            rusqlite::params![username, team_ids_json],
-        )?;
         tx.commit()?;
         Ok(true)
     }

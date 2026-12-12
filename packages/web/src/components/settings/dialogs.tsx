@@ -66,18 +66,18 @@ export const DeleteDialog = ({
 
 	const endpoints = {
 		project: (id: string) =>
-			api["/api/dashboard/project/{project_id}"].delete({
+			api["/api/internal/projects/{project_id}"].delete({
 				params: { project_id: id },
 			}),
 		entity: (id: string) =>
-			api["/api/dashboard/entity/{entity_id}"].delete({
+			api["/api/internal/entities/{entity_id}"].delete({
 				params: { entity_id: id },
 			}),
 		user: (id: string) =>
-			api["/api/dashboard/user/{username}"].delete({
+			api["/api/internal/users/{username}"].delete({
 				params: { username: id },
 			}),
-		team: (id: string) => api["/api/dashboard/team/{team_id}"].delete({ params: { team_id: id } }),
+		team: (id: string) => api["/api/internal/teams/{team_id}"].delete({ params: { team_id: id } }),
 	} as const;
 
 	const { mutate, isPending } = useMutation({

@@ -13,12 +13,27 @@ impl LiwanProjects {
         Self { pool }
     }
 
-    /// Replace the entities associated with a project
-    pub fn update_entities(&self, project_id: &str, entity_ids: &[String]) -> Result<()> {
+    /// Apply project metadata and membership changes in one transaction.
+    pub fn patch(
+        &self,
+        project_id: &str,
+        display_name: Option<&str>,
+        visibility: Option<models::ProjectVisibility>,
+        secret: Option<Option<&str>>,
+        entity_ids: Option<&[String]>,
+    ) -> Result<bool> {
         let mut conn = self.pool.get()?;
         let tx = conn.transaction()?;
-        tx.execute("delete from project_entities where project_id = ?", rusqlite::params![project_id])?;
+        if tx.execute(
+            "update projects set display_name = coalesce(?1, display_name), visibility = coalesce(?2, visibility),
+              secret = case when ?3 then ?4 else secret end where id = ?5",
+            rusqlite::params![display_name, visibility, secret.is_some(), secret.flatten(), project_id],
+        )? == 0
         {
+            return Ok(false);
+        }
+        if let Some(entity_ids) = entity_ids {
+            tx.execute("delete from project_entities where project_id = ?", rusqlite::params![project_id])?;
             let mut exists = tx.prepare_cached("select 1 from entities where id = ? limit 1")?;
             for entity_id in entity_ids {
                 if !exists.exists([entity_id])? {
@@ -31,7 +46,7 @@ impl LiwanProjects {
             }
         }
         tx.commit()?;
-        Ok(())
+        Ok(true)
     }
 
     /// Get all entities associated with a project
@@ -88,7 +103,7 @@ impl LiwanProjects {
 
     /// Create a new project
     pub fn create(&self, project: &models::Project, initial_entities: &[String]) -> Result<models::Project> {
-        if !validate::is_valid_id(&project.id) {
+        if project.id.is_empty() || !validate::is_valid_id(&project.id) {
             bail!("invalid project ID");
         }
         let mut conn = self.pool.get()?;
@@ -118,21 +133,6 @@ impl LiwanProjects {
         Ok(project.clone())
     }
 
-    /// Update a project
-    pub fn update(&self, project: &models::Project) -> Result<models::Project> {
-        let conn = self.pool.get()?;
-        let mut stmt = conn.prepare_cached(
-            "update projects set display_name = :display_name, visibility = :visibility, secret = :secret where id = :id",
-        )?;
-        stmt.execute(rusqlite::named_params! {
-            ":display_name": project.display_name,
-            ":visibility": project.visibility,
-            ":secret": project.secret,
-            ":id": project.id,
-        })?;
-        Ok(project.clone())
-    }
-
     /// Delete a project and its entity memberships
     pub fn delete(&self, id: &str) -> Result<()> {
         let mut conn = self.pool.get()?;
@@ -140,6 +140,13 @@ impl LiwanProjects {
         tx.execute("delete from project_settings where project_id = ?", rusqlite::params![id])?;
         tx.execute("delete from api_key_projects where project_id = ?", rusqlite::params![id])?;
         tx.execute("delete from team_projects where project_id = ?", [id])?;
+        tx.execute(
+            "update oauth_connections
+             set projects = (select json_group_array(value) from json_each(projects) where value <> ?1)
+             where json_type(projects) = 'array'
+               and exists (select 1 from json_each(projects) where value = ?1)",
+            [id],
+        )?;
         tx.execute("delete from projects where id = ?", rusqlite::params![id])?;
         tx.execute("delete from project_entities where project_id = ?", rusqlite::params![id])?;
         tx.commit()?;

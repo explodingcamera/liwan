@@ -75,7 +75,7 @@ const UserSettingsContent = ({ username }: { username: string }) => {
 	const teamTags = teams.map((team) => ({ value: team.id, label: team.displayName }));
 	const { mutate: saveUser } = useMutation({
 		scope: { id: `user:${username}` },
-		mutationFn: api["/api/dashboard/user/{username}"].put,
+		mutationFn: api["/api/internal/users/{username}"].patch,
 		onSuccess: () => {
 			invalidateUsers();
 			invalidateTeams();
@@ -86,7 +86,7 @@ const UserSettingsContent = ({ username }: { username: string }) => {
 
 	const isSelf = getUsername() === username;
 	const { mutate: revokeSessions, isPending: revoking } = useMutation({
-		mutationFn: api["/api/dashboard/user/{username}/sessions"].delete,
+		mutationFn: api["/api/internal/users/{username}/sessions"].delete,
 		onSuccess: () => {
 			createToast("Sessions revoked", "success");
 			if (isSelf) window.location.href = appPath("/login");
@@ -105,11 +105,12 @@ const UserSettingsContent = ({ username }: { username: string }) => {
 		setInitialized(true);
 	}, [user, teams, username, isLoading, teamsLoading, initialized]);
 
-	const updateUser = (nextIsAdmin: boolean, nextTeams: Tag[]) => {
+	const updateTeams = (nextTeams: Tag[]) => {
 		if (!user) return;
+		setSelectedTeams(nextTeams);
 		saveUser({
 			params: { username: user.username },
-			json: { role: nextIsAdmin ? "admin" : "user", teams: nextTeams.map((tag) => tag.value) },
+			json: { teams: nextTeams.map((tag) => tag.value) },
 		});
 	};
 
@@ -135,7 +136,7 @@ const UserSettingsContent = ({ username }: { username: string }) => {
 					disabled={isSelf}
 					onCheckedChange={(checked) => {
 						setIsAdmin(checked);
-						updateUser(checked, selectedTeams);
+						saveUser({ params: { username: user.username }, json: { role: checked ? "admin" : "user" } });
 					}}
 				/>
 				<Tags
@@ -146,16 +147,8 @@ const UserSettingsContent = ({ username }: { username: string }) => {
 						label: teams.find((team) => team.id === tag.value)?.displayName ?? tag.label,
 					}))}
 					suggestions={teamTags}
-					onAdd={(tag) => {
-						const next = [...selectedTeams, tag];
-						setSelectedTeams(next);
-						updateUser(isAdmin, next);
-					}}
-					onDelete={(index) => {
-						const next = selectedTeams.filter((_, i) => i !== index);
-						setSelectedTeams(next);
-						updateUser(isAdmin, next);
-					}}
+					onAdd={(tag) => updateTeams([...selectedTeams, tag])}
+					onDelete={(index) => updateTeams(selectedTeams.filter((_, i) => i !== index))}
 				/>
 				<div className={styles.dangerZone}>
 					<div>

@@ -11,7 +11,7 @@ use super::shared::{
 use super::{DateRange, Dimension, DimensionFilter, Metric, ReportTable};
 
 /// Select top dimensions per range and return their values across every requested range.
-pub fn dimension_report(
+pub fn breakdowns_report(
     conn: &DuckDBConn,
     entities: &[String],
     event: &str,
@@ -148,7 +148,7 @@ mod tests {
     use jiff::{SignedDuration, Timestamp};
 
     #[test]
-    fn dimension_report_limits_results() {
+    fn breakdowns_report_limits_results() {
         let app = Liwan::new_memory(Config::default()).expect("failed to create app");
         let max_results = app.config.limits.report_max_dimension_results;
         let conn = app.events_conn().expect("failed to get events conn");
@@ -163,7 +163,7 @@ mod tests {
         let range = DateRange { start, end: start + SignedDuration::from_hours(24) };
         let ranges = [range];
 
-        let report = dimension_report(
+        let report = breakdowns_report(
             &conn,
             &["entity-1".to_string()],
             "pageview",
@@ -208,7 +208,7 @@ mod tests {
         let range =
             DateRange { start: start - SignedDuration::from_hours(1), end: start + SignedDuration::from_hours(24) };
         let ranges = [range];
-        let report = dimension_report(
+        let report = breakdowns_report(
             &conn,
             &["a".into()],
             "pageview",
@@ -227,7 +227,7 @@ mod tests {
         assert_eq!(report["/small"], Some(1.0));
         assert_eq!(report["/good"], Some(0.0));
 
-        let ranked = dimension_report(
+        let ranked = breakdowns_report(
             &conn,
             &["a".into()],
             "pageview",
@@ -244,7 +244,7 @@ mod tests {
         assert_eq!(ranked.len(), 1);
         assert_eq!(ranked["/good"], Some(0.0));
 
-        let filtered = dimension_report(
+        let filtered = breakdowns_report(
             &conn,
             &["a".into()],
             "pageview",
@@ -283,7 +283,7 @@ mod tests {
         let range =
             DateRange { start: start - SignedDuration::from_hours(1), end: start + SignedDuration::from_hours(24) };
         let ranges = [range];
-        let report = dimension_report(
+        let report = breakdowns_report(
             &conn,
             &["a".into()],
             "pageview",
@@ -301,7 +301,7 @@ mod tests {
         assert_eq!(report["/"], Some(90.0));
         assert_eq!(report["/small"], Some(600.0));
 
-        let ranked = dimension_report(
+        let ranked = breakdowns_report(
             &conn,
             &["a".into()],
             "pageview",
@@ -320,7 +320,7 @@ mod tests {
     }
 
     #[test]
-    fn dimension_report_lists_property_keys_and_values() {
+    fn breakdowns_report_lists_property_keys_and_values() {
         let app = Liwan::new_memory(Config::default()).unwrap();
         let conn = app.events_conn().unwrap();
         let now = Timestamp::now();
@@ -340,7 +340,7 @@ mod tests {
         let range = DateRange { start: now - SignedDuration::from_hours(1), end: now + SignedDuration::from_hours(1) };
         let ranges = [range];
         let report = |event: &str, key: Option<&str>, filters: &[DimensionFilter]| {
-            dimension_report(
+            breakdowns_report(
                 &conn,
                 &["a".into()],
                 event,
@@ -376,7 +376,7 @@ mod tests {
         assert_eq!(report("pageview", Some("ref"), std::slice::from_ref(&pro)), [row("x", 1.0)]);
         let unset = filter("plan", FilterType::IsNull, None);
         assert_eq!(
-            dimension_report(
+            breakdowns_report(
                 &conn,
                 &["a".into()],
                 "pageview",

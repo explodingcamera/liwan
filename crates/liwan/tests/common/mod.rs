@@ -7,13 +7,9 @@ use axum::{
     http::{HeaderMap, HeaderValue, Method, Request, Response, StatusCode, header},
 };
 use axum_extra::extract::cookie::Cookie;
-use liwan::{
-    app::{
-        Liwan,
-        models::{Event, EventExit},
-    },
-    config::Config,
-};
+use liwan::app::Liwan;
+use liwan::app::models::{Event, EventExit};
+use liwan::config::Config;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::{net::SocketAddr, sync::Arc};
@@ -36,12 +32,14 @@ pub fn events() -> (liwan::web::EventQueues, EventReceivers) {
 
 pub struct TestClient {
     router: Router,
+    origin: String,
 }
 
 impl TestClient {
     pub fn new(app: Arc<Liwan>, queues: liwan::web::EventQueues) -> Self {
+        let origin = app.config.public_url("/").unwrap().origin().ascii_serialization();
         let (router, _) = liwan::web::router(app, queues).unwrap();
-        Self { router }
+        Self { router, origin }
     }
 
     pub async fn get(&self, path: &str) -> TestResponse {
@@ -64,6 +62,10 @@ impl TestClient {
         self.request(Method::PUT, path, Some(body), headers).await
     }
 
+    pub async fn patch_with_headers(&self, path: &str, body: Value, headers: Vec<(String, String)>) -> TestResponse {
+        self.request(Method::PATCH, path, Some(body), headers).await
+    }
+
     pub async fn delete_with_headers(&self, path: &str, headers: Vec<(String, String)>) -> TestResponse {
         self.request(Method::DELETE, path, None, headers).await
     }
@@ -75,8 +77,14 @@ impl TestClient {
         body: Option<Value>,
         headers: Vec<(String, String)>,
     ) -> TestResponse {
+        let scoped_origin = !method.is_safe()
+            && path.contains("/api/internal/")
+            && !headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("origin"));
         let mut request =
             Request::builder().method(method).uri(path).extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 0))));
+        if scoped_origin {
+            request = request.header(header::ORIGIN, &self.origin);
+        }
         for (key, value) in headers {
             request = request.header(key, value);
         }
@@ -147,7 +155,7 @@ pub fn cookie_header(cookies: &[Cookie]) -> String {
 
 pub async fn login(client: &TestClient, username: &str, password: &str) -> Vec<Cookie<'static>> {
     let login = json!({ "username": username, "password": password });
-    let res = client.post("/api/dashboard/auth/login", login).await;
+    let res = client.post("/api/internal/auth/login", login).await;
     res.assert_status_success();
     cookies(&res)
 }

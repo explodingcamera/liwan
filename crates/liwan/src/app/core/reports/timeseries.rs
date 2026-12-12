@@ -5,10 +5,10 @@ use anyhow::{Context, Result};
 use jiff::{RoundMode, SignedDuration, ToSpan, Unit, ZonedDateTimeRound, tz::TimeZone};
 
 use super::shared::{build_filter_clause, metric_aggregate_sql, range_events_sql};
-use super::{DateRange, DimensionFilter, GraphInterval, Metric, ReportGraph, ReportGraphPoint};
+use super::{DateRange, DimensionFilter, Metric, Timeseries, TimeseriesInterval, TimeseriesPoint};
 
-fn zero_report_graph(buckets: &[DateRange]) -> ReportGraph {
-    buckets.iter().map(|bucket| ReportGraphPoint { bin_start: bucket.start, value: 0.0 }).collect()
+fn zero_report_graph(buckets: &[DateRange]) -> Timeseries {
+    buckets.iter().map(|bucket| TimeseriesPoint { bin_start: bucket.start, value: 0.0 }).collect()
 }
 
 fn build_time_bins_values_sql(buckets: &[Vec<DateRange>]) -> String {
@@ -23,9 +23,9 @@ fn build_time_bins_values_sql(buckets: &[Vec<DateRange>]) -> String {
 }
 
 /// Split a date range into graph buckets aligned to the selected timezone
-pub fn build_graph_buckets(
+pub fn build_timeseries_buckets(
     range: &DateRange,
-    interval: GraphInterval,
+    interval: TimeseriesInterval,
     timezone: Option<&str>,
     max_datapoints: usize,
 ) -> Result<Vec<DateRange>> {
@@ -37,12 +37,12 @@ pub fn build_graph_buckets(
     let timezone = TimeZone::get(timezone_name).with_context(|| format!("Invalid timezone: {timezone_name}"))?;
     let date = timezone.to_datetime(range.start).date();
     let mut bucket_date = match interval {
-        GraphInterval::Hour | GraphInterval::Day => date,
-        GraphInterval::Week => date.checked_sub(date.weekday().to_monday_zero_offset().days())?,
-        GraphInterval::Month => date.first_of_month(),
+        TimeseriesInterval::Hour | TimeseriesInterval::Day => date,
+        TimeseriesInterval::Week => date.checked_sub(date.weekday().to_monday_zero_offset().days())?,
+        TimeseriesInterval::Month => date.first_of_month(),
     };
     let mut bucket_start = match interval {
-        GraphInterval::Hour => range
+        TimeseriesInterval::Hour => range
             .start
             .to_zoned_datetime(timezone.clone())
             .round(ZonedDateTimeRound::new().smallest(Unit::Hour).mode(RoundMode::Floor))?
@@ -51,10 +51,10 @@ pub fn build_graph_buckets(
     };
 
     let calendar_step = match interval {
-        GraphInterval::Hour => None,
-        GraphInterval::Day => Some(1.day()),
-        GraphInterval::Week => Some(1.week()),
-        GraphInterval::Month => Some(1.month()),
+        TimeseriesInterval::Hour => None,
+        TimeseriesInterval::Day => Some(1.day()),
+        TimeseriesInterval::Week => Some(1.week()),
+        TimeseriesInterval::Month => Some(1.month()),
     };
     let mut buckets = Vec::new();
 
@@ -80,7 +80,7 @@ pub fn build_graph_buckets(
 }
 
 /// Build graph reports for all ranges in one query using each range's precomputed buckets.
-pub fn overall_report(
+pub fn timeseries_report(
     conn: &DuckDBConn,
     entities: &[String],
     event: &str,
@@ -88,7 +88,7 @@ pub fn overall_report(
     buckets: &[Vec<DateRange>],
     filters: &[DimensionFilter],
     metric: &Metric,
-) -> Result<Vec<ReportGraph>> {
+) -> Result<Vec<Timeseries>> {
     anyhow::ensure!(ranges.len() == buckets.len(), "Each graph range must have its own buckets");
     if ranges.is_empty() {
         return Ok(Vec::new());
@@ -165,7 +165,7 @@ pub fn overall_report(
     let mut reports = vec![Vec::new(); ranges.len()];
     while let Some(row) = rows.next()? {
         reports[row.get::<_, usize>(0)?]
-            .push(ReportGraphPoint { bin_start: row.get::<_, SqlTimestamp>(1)?.0, value: row.get(2)? });
+            .push(TimeseriesPoint { bin_start: row.get::<_, SqlTimestamp>(1)?.0, value: row.get(2)? });
     }
     Ok(reports)
 }
@@ -212,15 +212,15 @@ mod tests {
     }
 
     #[test]
-    fn build_graph_buckets_aligns_hours_to_local_boundaries() {
+    fn build_timeseries_buckets_aligns_hours_to_local_boundaries() {
         let timezone = "Asia/Kolkata";
         let range = DateRange {
             start: local_datetime("Asia/Kolkata", 2024, 1, 1, 23, 23),
             end: local_datetime("Asia/Kolkata", 2024, 1, 2, 1, 23),
         };
 
-        let buckets =
-            build_graph_buckets(&range, GraphInterval::Hour, Some(timezone), 2000).expect("failed to build buckets");
+        let buckets = build_timeseries_buckets(&range, TimeseriesInterval::Hour, Some(timezone), 2000)
+            .expect("failed to build buckets");
         let local_starts = buckets
             .iter()
             .map(|bucket| {
@@ -240,27 +240,27 @@ mod tests {
     fn hourly_buckets_preserve_both_repeated_hours() {
         let range =
             DateRange { start: "2024-11-03T05:30:00Z".parse().unwrap(), end: "2024-11-03T06:30:00Z".parse().unwrap() };
-        let buckets = build_graph_buckets(&range, GraphInterval::Hour, Some("America/New_York"), 2).unwrap();
+        let buckets = build_timeseries_buckets(&range, TimeseriesInterval::Hour, Some("America/New_York"), 2).unwrap();
         assert_eq!(buckets.len(), 2);
         assert_eq!(buckets[0].start, "2024-11-03T05:00:00Z".parse().unwrap());
         assert_eq!(buckets[1].start, "2024-11-03T06:00:00Z".parse().unwrap());
         let second_hour = DateRange { start: buckets[1].start + SignedDuration::from_mins(15), end: range.end };
         assert_eq!(
-            build_graph_buckets(&second_hour, GraphInterval::Hour, Some("America/New_York"), 1).unwrap(),
+            build_timeseries_buckets(&second_hour, TimeseriesInterval::Hour, Some("America/New_York"), 1).unwrap(),
             [buckets[1].clone()],
         );
     }
 
     #[test]
-    fn build_graph_buckets_aligns_days_to_local_midnight() {
+    fn build_timeseries_buckets_aligns_days_to_local_midnight() {
         let timezone = "America/New_York";
         let range = DateRange {
             start: local_datetime("America/New_York", 2024, 1, 1, 0, 0),
             end: local_datetime("America/New_York", 2024, 1, 3, 12, 0),
         };
 
-        let buckets =
-            build_graph_buckets(&range, GraphInterval::Day, Some(timezone), 2000).expect("failed to build buckets");
+        let buckets = build_timeseries_buckets(&range, TimeseriesInterval::Day, Some(timezone), 2000)
+            .expect("failed to build buckets");
         let local_starts = buckets
             .iter()
             .map(|bucket| {
@@ -293,22 +293,22 @@ mod tests {
                 start: local_datetime(timezone, 2024, month, day, 0, 0),
                 end: local_datetime(timezone, 2024, month, day + 1, 0, 0),
             };
-            let buckets = build_graph_buckets(&range, GraphInterval::Day, Some(timezone), 2).unwrap();
+            let buckets = build_timeseries_buckets(&range, TimeseriesInterval::Day, Some(timezone), 2).unwrap();
             assert_eq!(buckets, [range]);
             assert_eq!(buckets[0].duration().as_hours(), hours);
         }
     }
 
     #[test]
-    fn build_graph_buckets_aligns_weeks_and_months() {
+    fn build_timeseries_buckets_aligns_weeks_and_months() {
         let timezone = "America/New_York";
         let range = DateRange {
             start: local_datetime("America/New_York", 2024, 2, 28, 12, 0),
             end: local_datetime("America/New_York", 2024, 4, 2, 12, 0),
         };
 
-        let weeks = build_graph_buckets(&range, GraphInterval::Week, Some(timezone), 2000).unwrap();
-        let months = build_graph_buckets(&range, GraphInterval::Month, Some(timezone), 2000).unwrap();
+        let weeks = build_timeseries_buckets(&range, TimeseriesInterval::Week, Some(timezone), 2000).unwrap();
+        let months = build_timeseries_buckets(&range, TimeseriesInterval::Month, Some(timezone), 2000).unwrap();
         let local_starts = |buckets: &[DateRange]| {
             buckets
                 .iter()
@@ -352,11 +352,11 @@ mod tests {
             .expect("failed to append events");
 
         let range = DateRange { start, end };
-        let buckets =
-            build_graph_buckets(&range, GraphInterval::Day, Some("UTC"), 2000).expect("failed to build buckets");
+        let buckets = build_timeseries_buckets(&range, TimeseriesInterval::Day, Some("UTC"), 2000)
+            .expect("failed to build buckets");
         let conn = app.events_conn().expect("failed to get events conn");
         let report =
-            overall_report(&conn, &["entity-1".to_string()], "pageview", &[range], &[buckets], &[], &Metric::Views)
+            timeseries_report(&conn, &["entity-1".to_string()], "pageview", &[range], &[buckets], &[], &Metric::Views)
                 .expect("failed to build report")
                 .remove(0);
 
@@ -398,7 +398,7 @@ mod tests {
             (Metric::BounceRate, vec![0.0, 1.0, 0.0]),
             (Metric::AvgTimeOnSite, vec![90.0, 30.0, 0.0]),
         ] {
-            let report = overall_report(
+            let report = timeseries_report(
                 &conn,
                 &["entity-1".into()],
                 "pageview",
@@ -414,11 +414,11 @@ mod tests {
     }
 
     #[test]
-    fn build_graph_buckets_rejects_excessive_ranges() {
+    fn build_timeseries_buckets_rejects_excessive_ranges() {
         let start = local_datetime("UTC", 2024, 1, 1, 0, 0);
         let max_datapoints = 2000;
         let range = DateRange { start, end: start + SignedDuration::from_hours(max_datapoints as i64 + 1) };
 
-        assert!(build_graph_buckets(&range, GraphInterval::Hour, Some("UTC"), max_datapoints).is_err());
+        assert!(build_timeseries_buckets(&range, TimeseriesInterval::Hour, Some("UTC"), max_datapoints).is_err());
     }
 }

@@ -9,7 +9,7 @@ use liwan::{
 };
 use serde_json::{Value, json};
 
-mod common;
+use crate::common;
 
 fn settings(overrides: Value) -> Value {
     let mut settings = json!({
@@ -47,14 +47,14 @@ async fn public_metadata_is_disabled_during_onboarding() -> Result<()> {
     let (tx, _rx) = common::events();
     let client = common::TestClient::new(app, tx);
 
-    let response = client.get("/api/dashboard/auth/external").await;
+    let response = client.get("/api/internal/auth/providers").await;
     response.assert_json(&json!({
         "enabled": false,
         "provider": "oidc",
         "displayName": "OpenID Connect"
     }));
 
-    let response = client.get("/api/dashboard/auth/external/start").await;
+    let response = client.get("/auth/oidc/start").await;
     response.assert_status(StatusCode::NOT_FOUND);
     Ok(())
 }
@@ -64,10 +64,11 @@ async fn settings_require_an_admin() -> Result<()> {
     let app = common::app();
     let (tx, _rx) = common::events();
     let client = common::TestClient::new(app, tx);
-    client.get("/api/dashboard/admin/auth").await.assert_status(StatusCode::UNAUTHORIZED);
+    client.get("/api/internal/settings/authentication").await.assert_status(StatusCode::UNAUTHORIZED);
 
     let (_app, client, cookies) = authenticated_client(UserRole::User).await?;
-    let response = client.get_with_headers("/api/dashboard/admin/auth", vec![("cookie".to_string(), cookies)]).await;
+    let response =
+        client.get_with_headers("/api/internal/settings/authentication", vec![("cookie".to_string(), cookies)]).await;
     response.assert_status(StatusCode::FORBIDDEN);
     Ok(())
 }
@@ -78,8 +79,8 @@ async fn settings_redact_preserve_and_clear_the_secret() -> Result<()> {
     let headers = || vec![("cookie".to_string(), cookies.clone())];
 
     let response = client
-        .put_with_headers(
-            "/api/dashboard/admin/auth",
+        .patch_with_headers(
+            "/api/internal/settings/authentication",
             settings(json!({
                 "displayName": "Company login",
                 "clientSecret": "top-secret",
@@ -95,8 +96,8 @@ async fn settings_redact_preserve_and_clear_the_secret() -> Result<()> {
     assert_eq!(app.external_auth.settings()?.client_secret.as_deref(), Some("top-secret"));
 
     let response = client
-        .put_with_headers(
-            "/api/dashboard/admin/auth",
+        .patch_with_headers(
+            "/api/internal/settings/authentication",
             settings(json!({
                 "displayName": "Renamed login",
                 "issuerUrl": "https://accounts.example.com"
@@ -108,8 +109,8 @@ async fn settings_redact_preserve_and_clear_the_secret() -> Result<()> {
     assert_eq!(app.external_auth.settings()?.client_secret.as_deref(), Some("top-secret"));
 
     let response = client
-        .put_with_headers(
-            "/api/dashboard/admin/auth",
+        .patch_with_headers(
+            "/api/internal/settings/authentication",
             settings(json!({
                 "displayName": "Renamed login",
                 "clearClientSecret": true,
@@ -128,8 +129,8 @@ async fn settings_redact_preserve_and_clear_the_secret() -> Result<()> {
 async fn invalid_enabled_settings_are_not_persisted() -> Result<()> {
     let (app, client, cookies) = authenticated_client(UserRole::Admin).await?;
     let response = client
-        .put_with_headers(
-            "/api/dashboard/admin/auth",
+        .patch_with_headers(
+            "/api/internal/settings/authentication",
             settings(json!({ "enabled": true, "clientId": "" })),
             vec![("cookie".to_string(), cookies)],
         )
@@ -145,8 +146,8 @@ async fn team_assignment_settings_are_validated() -> Result<()> {
     let team_id = app.teams.create("Engineering")?;
     let headers = || vec![("cookie".to_string(), cookies.clone())];
     let response = client
-        .put_with_headers(
-            "/api/dashboard/admin/auth",
+        .patch_with_headers(
+            "/api/internal/settings/authentication",
             settings(json!({
                 "defaultTeamId": team_id,
                 "groupTeamMappings": [{ "groupId": "engineering", "teamId": team_id }],
@@ -163,8 +164,8 @@ async fn team_assignment_settings_are_validated() -> Result<()> {
     assert_eq!(body["additionalScopes"], "groups");
 
     let response = client
-        .put_with_headers(
-            "/api/dashboard/admin/auth",
+        .patch_with_headers(
+            "/api/internal/settings/authentication",
             settings(json!({
                 "defaultTeamId": team_id,
                 "groupClaimName": "groups",
@@ -179,7 +180,11 @@ async fn team_assignment_settings_are_validated() -> Result<()> {
     response.assert_status(StatusCode::BAD_REQUEST);
 
     let response = client
-        .put_with_headers("/api/dashboard/admin/auth", settings(json!({ "defaultTeamId": "missing" })), headers())
+        .patch_with_headers(
+            "/api/internal/settings/authentication",
+            settings(json!({ "defaultTeamId": "missing" })),
+            headers(),
+        )
         .await;
     response.assert_status(StatusCode::BAD_REQUEST);
     assert_eq!(app.external_auth.settings()?.default_team_id.as_deref(), Some(team_id.as_str()));
@@ -200,8 +205,8 @@ async fn oidc_start_uses_discovery_pkce_and_state_cookie() -> Result<()> {
     let cookie_header = common::cookie_header(&cookies);
 
     let response = client
-        .put_with_headers(
-            "/api/dashboard/admin/auth",
+        .patch_with_headers(
+            "/api/internal/settings/authentication",
             settings(json!({
                 "enabled": true,
                 "allowSessionReuse": false,
@@ -212,23 +217,19 @@ async fn oidc_start_uses_discovery_pkce_and_state_cookie() -> Result<()> {
         )
         .await;
     response.assert_status_success();
-    assert_eq!(
-        response.json::<Value>()["callbackUrl"],
-        "https://liwan.example.com/api/dashboard/auth/external/callback"
-    );
+    let callback_url = "https://liwan.example.com/api/dashboard/auth/external/callback";
+    assert_eq!(response.json::<Value>()["callbackUrl"], callback_url);
 
-    let response = client.get("/api/dashboard/auth/external").await;
+    let response = client.get("/api/internal/auth/providers").await;
     assert_eq!(response.json::<Value>()["enabled"], true);
 
-    let response = client.get("/api/dashboard/auth/external/start?returnTo=%2Fsettings").await;
+    let response = client.get("/auth/oidc/start?return_to=%2Fsettings").await;
     response.assert_status(StatusCode::SEE_OTHER);
+    response.assert_header("cache-control", "no-store");
     let location = response.header("location").to_str()?.to_string();
     let authorization_url = url::Url::parse(&location)?;
     let query: std::collections::HashMap<_, _> = authorization_url.query_pairs().into_owned().collect();
-    assert_eq!(
-        query.get("redirect_uri").map(String::as_str),
-        Some("https://liwan.example.com/api/dashboard/auth/external/callback")
-    );
+    assert_eq!(query.get("redirect_uri").map(String::as_str), Some(callback_url));
     assert_eq!(query.get("code_challenge_method").map(String::as_str), Some("S256"));
     assert!(query.contains_key("code_challenge"));
     assert!(query.contains_key("nonce"));
@@ -251,10 +252,11 @@ async fn oidc_start_uses_discovery_pkce_and_state_cookie() -> Result<()> {
         )
         .await;
     callback.assert_status(StatusCode::SEE_OTHER);
+    callback.assert_header("cache-control", "no-store");
     callback.assert_header("location", "/login?externalAuthError=1");
     assert!(common::cookies(&callback).into_iter().all(|cookie| cookie.name() != "liwan-external-auth-state"));
 
-    let response = client.get("/api/dashboard/auth/external/start?returnTo=https%3A%2F%2Fevil.example").await;
+    let response = client.get("/auth/oidc/start?return_to=https%3A%2F%2Fevil.example").await;
     response.assert_status(StatusCode::BAD_REQUEST);
     server.abort();
     Ok(())

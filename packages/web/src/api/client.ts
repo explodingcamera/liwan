@@ -7,9 +7,10 @@ type RequestParams = {
 	params?: Record<string, string>;
 	query?: Record<string, string | number | boolean>;
 	json?: unknown;
+	signal?: AbortSignal | null;
 };
 
-const request = async (path: string, method: string, { params, query, json }: RequestParams = {}) => {
+const request = async (path: string, method: string, { params, query, json, signal }: RequestParams = {}) => {
 	method = method.toUpperCase();
 	for (const [key, value] of Object.entries(params ?? {})) {
 		if (value) path = path.replace(`{${key}}`, encodeURIComponent(value));
@@ -25,11 +26,12 @@ const request = async (path: string, method: string, { params, query, json }: Re
 		credentials: "same-origin",
 		headers: json ? { "Content-Type": "application/json" } : {},
 		body: json ? JSON.stringify(json) : undefined,
+		signal,
 	});
 
 	if (
-		(path === "/api/dashboard/auth/me" && method === "GET" && (res.ok || res.status === 401)) ||
-		(path === "/api/dashboard/auth/me/profile" && method === "PUT" && res.ok)
+		(path === "/api/internal/me" && method === "GET" && (res.ok || res.status === 401)) ||
+		(path === "/api/internal/me" && method === "PATCH" && res.ok)
 	) {
 		window.dispatchEvent(new Event("liwan:profile-change"));
 	}

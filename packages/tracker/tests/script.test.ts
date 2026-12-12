@@ -5,6 +5,7 @@ const mockFetch = (requests: unknown[]) => {
 	return spyOn(globalThis, "fetch").mockImplementation(
 		Object.assign(
 			async (_url: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+				expect(init?.credentials).toBe("omit");
 				requests.push(JSON.parse(String(init?.body)));
 				return new Response(null, { status: 200 });
 			},

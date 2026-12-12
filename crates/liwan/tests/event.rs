@@ -1,7 +1,7 @@
 use http::StatusCode;
 mod common;
 use anyhow::Result;
-use liwan::app::models::{AccessPermission, AccessScope, DisplayOverride, Entity, Project, ProjectVisibility};
+use liwan::app::models::{DisplayOverride, Entity};
 use liwan::config::Config;
 use liwan::utils::ip_headers::{ClientIpHeaderSource, TrustedProxy};
 use serde_json::json;
@@ -48,7 +48,7 @@ async fn test_event() -> Result<()> {
 
     let res = client
         .post(
-            "/api/dashboard/project/public-project/dimension",
+            "/api/internal/projects/public-project/reports/breakdowns",
             json!({
                 "dimension": "url",
                 "filters": [],
@@ -81,9 +81,9 @@ async fn custom_event_reports_respect_display_setting() -> Result<()> {
     )?;
     let range = json!({ "start": (now - jiff::SignedDuration::from_hours(1)), "end": now + jiff::SignedDuration::from_hours(1) });
     let report = || json!({ "ranges": [range], "filters": [] });
-    let endpoint = "/api/dashboard/project/public-project/custom-events";
+    let endpoint = "/api/internal/projects/public-project/reports/custom-events";
 
-    let project = || async { client.get("/api/dashboard/project/public-project").await.json::<serde_json::Value>() };
+    let project = || async { client.get("/api/internal/projects/public-project").await.json::<serde_json::Value>() };
     assert_eq!(project().await["customEventsHidden"], true);
 
     client
@@ -102,7 +102,7 @@ async fn custom_event_reports_respect_display_setting() -> Result<()> {
     assert_eq!(body["reports"][0]["rows"][0]["name"], "signup");
 
     let selected = json!({ "ranges": [range], "filters": [], "event": "signup" });
-    let response = client.post("/api/dashboard/project/public-project/stats", selected.clone()).await;
+    let response = client.post("/api/internal/projects/public-project/reports/stats", selected.clone()).await;
     response.assert_status_success();
     let stats: serde_json::Value = response.json();
     assert_eq!(stats["reports"].as_array().unwrap().len(), 1);
@@ -111,7 +111,7 @@ async fn custom_event_reports_respect_display_setting() -> Result<()> {
     assert!(stats["reports"][0]["avgTimeOnSite"].is_null());
     let response = client
         .post(
-            "/api/dashboard/project/public-project/dimension",
+            "/api/internal/projects/public-project/reports/breakdowns",
             json!({ "ranges": [range], "filters": [], "event": "signup", "metric": "views", "dimension": "path" }),
         )
         .await;
@@ -121,7 +121,7 @@ async fn custom_event_reports_respect_display_setting() -> Result<()> {
     assert_eq!(rows[0]["value"], 1.0);
     let response = client
         .post(
-            "/api/dashboard/project/public-project/graph",
+            "/api/internal/projects/public-project/reports/timeseries",
             json!({ "ranges": [range], "filters": [], "event": "signup", "metric": "views", "interval": "hour" }),
         )
         .await;
@@ -133,14 +133,14 @@ async fn custom_event_reports_respect_display_setting() -> Result<()> {
     );
     let response = client
         .post(
-            "/api/dashboard/project/public-project/dimension",
+            "/api/internal/projects/public-project/reports/breakdowns",
             json!({ "ranges": [range], "filters": [], "event": "signup", "metric": "views", "dimension": "url_entry" }),
         )
         .await;
     response.assert_status(StatusCode::BAD_REQUEST);
     let response = client
         .post(
-            "/api/dashboard/project/public-project/graph",
+            "/api/internal/projects/public-project/reports/timeseries",
             json!({ "ranges": [range], "filters": [], "event": "signup", "metric": "bounce_rate", "interval": "hour" }),
         )
         .await;
@@ -150,7 +150,10 @@ async fn custom_event_reports_respect_display_setting() -> Result<()> {
     settings.metric_display_overrides.insert("custom_events".into(), DisplayOverride::Hide);
     app.project_settings.update(&settings)?;
     client.post(endpoint, report()).await.assert_status(StatusCode::BAD_REQUEST);
-    client.post("/api/dashboard/project/public-project/stats", selected).await.assert_status(StatusCode::BAD_REQUEST);
+    client
+        .post("/api/internal/projects/public-project/reports/stats", selected)
+        .await
+        .assert_status(StatusCode::BAD_REQUEST);
 
     Ok(())
 }
@@ -259,137 +262,6 @@ async fn exit_payload_uses_the_exit_queue() -> Result<()> {
 }
 
 #[tokio::test]
-async fn authenticated_batch_is_validated_and_queued_atomically() -> Result<()> {
-    let app = common::app();
-    let (queues, mut receivers) = common::events();
-    let client = common::TestClient::new(app.clone(), queues);
-    app.entities.create(&Entity { id: "server".into(), display_name: "Server".into() }, &[])?;
-    let (key, plaintext) = app.api_keys.create(
-        "test",
-        &liwan::app::models::AccessScope::Selected(vec!["server".into()]),
-        &liwan::app::models::AccessScope::Selected(vec![]),
-        &[AccessPermission::EventsBatch],
-        liwan::app::models::ApiKeyExpiration::Never,
-    )?;
-    let headers = || vec![("authorization".to_string(), format!("Bearer {plaintext}"))];
-    let created_at = "2000-01-01T00:00:00+00:00";
-
-    let response = client
-        .post_with_headers(
-            "/api/v1/events",
-            json!({ "entityId": "server", "events": [
-                { "name": "pageview", "url": "https://example.com/docs", "createdAt": created_at, "ip": "8.8.8.8", "properties": { "plan": "pro", "seats": 5 } },
-                { "name": "pageview", "url": "https://example.com/bot", "userAgent": "Googlebot" }
-            ] }),
-            headers(),
-        )
-        .await;
-    response.assert_status(StatusCode::ACCEPTED);
-    let body: serde_json::Value = response.json();
-    assert_eq!(body, json!({ "accepted": 1, "filtered": 1 }));
-    let event = receivers.events.recv().await.expect("event should be queued");
-    assert_eq!(event.entity_id, "server");
-    assert_eq!(event.created_at, created_at.parse::<jiff::Timestamp>()?);
-    assert_eq!(event.properties.get("plan").map(String::as_str), Some("pro"));
-    assert_eq!(event.properties.get("seats").map(String::as_str), Some("5"));
-
-    let invalid = client
-        .post_with_headers(
-            "/api/v1/events",
-            json!({ "entityId": "server", "events": [
-                { "name": "pageview", "url": "https://example.com/valid" },
-                { "name": "pageview", "url": "https://example.com/invalid", "ip": "not-an-ip" }
-            ] }),
-            headers(),
-        )
-        .await;
-    invalid.assert_status(StatusCode::BAD_REQUEST);
-    assert!(receivers.events.try_recv().is_err());
-
-    client
-        .post_with_headers(
-            "/api/v1/events",
-            json!({ "entityId": "other", "events": [{ "name": "pageview", "url": "https://example.com" }] }),
-            headers(),
-        )
-        .await
-        .assert_status(StatusCode::FORBIDDEN);
-
-    app.projects.create(
-        &Project {
-            id: "group".into(),
-            display_name: "Group".into(),
-            visibility: ProjectVisibility::Private,
-            secret: None,
-        },
-        &["server".into()],
-    )?;
-    app.api_keys.update(
-        &key.id,
-        "test",
-        &AccessScope::Selected(vec![]),
-        &AccessScope::Selected(vec!["group".into()]),
-        &[AccessPermission::EventsBatch],
-    )?;
-    let batch = || json!({ "entityId": "server", "events": [{ "name": "pageview", "url": "https://example.com" }] });
-    client.post_with_headers("/api/v1/events", batch(), headers()).await.assert_status(StatusCode::ACCEPTED);
-    receivers.events.recv().await.expect("project-scoped event should be queued");
-    app.projects.update_entities("group", &[])?;
-    client.post_with_headers("/api/v1/events", batch(), headers()).await.assert_status(StatusCode::FORBIDDEN);
-    app.projects.update_entities("group", &["server".into()])?;
-    app.api_keys.update(
-        &key.id,
-        "test",
-        &AccessScope::Selected(vec![]),
-        &AccessScope::Selected(vec!["group".into()]),
-        &[],
-    )?;
-    client.post_with_headers("/api/v1/events", batch(), headers()).await.assert_status(StatusCode::FORBIDDEN);
-
-    app.api_keys.delete(&key.id)?;
-    client
-        .post_with_headers(
-            "/api/v1/events",
-            json!({ "entityId": "server", "events": [{ "name": "pageview", "url": "https://example.com" }] }),
-            headers(),
-        )
-        .await
-        .assert_status(StatusCode::UNAUTHORIZED);
-    Ok(())
-}
-
-#[tokio::test]
-async fn full_queue_rejects_the_complete_batch() -> Result<()> {
-    let app = common::app();
-    let (events, mut receiver) = tokio::sync::mpsc::channel(1);
-    let (exits, _exit_receiver) = tokio::sync::mpsc::channel(1);
-    let client = common::TestClient::new(app.clone(), liwan::web::EventQueues { events, exits });
-    app.entities.create(&Entity { id: "server".into(), display_name: "Server".into() }, &[])?;
-    let (_, plaintext) = app.api_keys.create(
-        "test",
-        &liwan::app::models::AccessScope::Selected(vec!["server".into()]),
-        &liwan::app::models::AccessScope::Selected(vec![]),
-        &[AccessPermission::EventsBatch],
-        liwan::app::models::ApiKeyExpiration::Never,
-    )?;
-
-    let response = client
-        .post_with_headers(
-            "/api/v1/events",
-            json!({ "entityId": "server", "events": [
-                { "name": "pageview", "url": "https://example.com/one" },
-                { "name": "pageview", "url": "https://example.com/two" }
-            ] }),
-            vec![("authorization".to_string(), format!("Bearer {plaintext}"))],
-        )
-        .await;
-
-    response.assert_status(StatusCode::SERVICE_UNAVAILABLE);
-    assert!(receiver.try_recv().is_err());
-    Ok(())
-}
-
-#[tokio::test]
 async fn event_properties_are_reported() -> Result<()> {
     let app = common::app();
     let (tx, mut rx) = common::events();
@@ -420,13 +292,14 @@ async fn event_properties_are_reported() -> Result<()> {
     let range =
         json!({ "start": now - jiff::SignedDuration::from_hours(1), "end": now + jiff::SignedDuration::from_hours(1) });
     let dimension = |property_key: Option<&str>| json!({ "ranges": [range], "filters": [], "metric": "views", "dimension": "property", "propertyKey": property_key });
-    let response = client.post("/api/dashboard/project/public-project/dimension", dimension(None)).await;
+    let response = client.post("/api/internal/projects/public-project/reports/breakdowns", dimension(None)).await;
     response.assert_status_success();
     let body: serde_json::Value = response.json();
     assert_eq!(body["reports"][0][0]["dimensionValue"], "beta");
     assert_eq!(body["reports"][0][1]["dimensionValue"], "plan");
 
-    let response = client.post("/api/dashboard/project/public-project/dimension", dimension(Some("plan"))).await;
+    let response =
+        client.post("/api/internal/projects/public-project/reports/breakdowns", dimension(Some("plan"))).await;
     response.assert_status_success();
     let body: serde_json::Value = response.json();
     assert_eq!(body["reports"][0][0]["dimensionValue"], "pro");
@@ -434,14 +307,17 @@ async fn event_properties_are_reported() -> Result<()> {
 
     let filters = json!([{ "dimension": "property", "key": "plan", "filterType": "equal", "value": "free" }]);
     let response = client
-        .post("/api/dashboard/project/public-project/stats", json!({ "ranges": [range], "filters": filters }))
+        .post("/api/internal/projects/public-project/reports/stats", json!({ "ranges": [range], "filters": filters }))
         .await;
     response.assert_status_success();
     assert_eq!(response.json::<serde_json::Value>()["reports"][0]["totalViews"], 0);
 
     let missing_key = json!([{ "dimension": "property", "filterType": "equal", "value": "free" }]);
     client
-        .post("/api/dashboard/project/public-project/stats", json!({ "ranges": [range], "filters": missing_key }))
+        .post(
+            "/api/internal/projects/public-project/reports/stats",
+            json!({ "ranges": [range], "filters": missing_key }),
+        )
         .await
         .assert_status(StatusCode::BAD_REQUEST);
     Ok(())

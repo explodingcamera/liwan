@@ -83,7 +83,7 @@ export const useCustomEvents = ({
 			return prev;
 		},
 		queryFn: async () => {
-			const result = await api["/api/dashboard/project/{project_id}/custom-events"]
+			const result = await api["/api/internal/projects/{project_id}/reports/custom-events"]
 				.post({
 					params: { project_id: projectId ?? "" },
 					json: { ranges: getReportRanges(range, comparisonRange), filters },
@@ -192,7 +192,7 @@ export const useDimension = ({
 		],
 		refetchInterval: range.endsToday() || comparisonRange?.endsToday() ? 60_000 : undefined,
 		queryFn: async () => {
-			const result = await api["/api/dashboard/project/{project_id}/dimension"]
+			const result = await api["/api/internal/projects/{project_id}/reports/breakdowns"]
 				.post({
 					params: { project_id: project.id },
 					json: {
@@ -281,7 +281,7 @@ export const useProjectGraph = ({
 		enabled: projectId !== undefined && enabled,
 		queryKey,
 		queryFn: async () => {
-			const result = await api["/api/dashboard/project/{project_id}/graph"]
+			const result = await api["/api/internal/projects/{project_id}/reports/timeseries"]
 				.post({
 					params: { project_id: projectId ?? "" },
 					json: {
@@ -337,7 +337,7 @@ export const useCurrentVisitors = (
 		refetchInterval,
 		staleTime: 15_000,
 		queryFn: async () => {
-			const live = await api["/api/dashboard/project/{project_id}/current-visitors"]
+			const live = await api["/api/internal/projects/{project_id}/current-visitors"]
 				.get({ params: { project_id: projectId ?? "" }, query: pages ? { pages } : undefined })
 				.json();
 			if (typeof live === "string") throw new Error(live);
@@ -373,7 +373,7 @@ export const useProjectStats = ({
 
 		enabled: projectId !== undefined && enabled,
 		queryFn: async () => {
-			const result = await api["/api/dashboard/project/{project_id}/stats"]
+			const result = await api["/api/internal/projects/{project_id}/reports/stats"]
 				.post({
 					params: { project_id: projectId ?? "" },
 					json: { ranges: getStatsReportRanges(range, comparisonRange), filters, event: eventName },
@@ -395,6 +395,7 @@ export const useProjectStats = ({
 
 	return {
 		stats,
+		reportDates: isPlaceholderData ? undefined : stats?.reports[0]?.range,
 		isLoading,
 		isUpdating: isFetching && isPlaceholderData,
 		isError,

@@ -8,7 +8,7 @@ use liwan::app::models::{
 use serde_json::{Value, json};
 use std::num::NonZeroU32;
 
-mod common;
+use crate::common;
 
 #[tokio::test]
 async fn entities_list_respects_team_access() -> Result<()> {
@@ -40,21 +40,21 @@ async fn entities_list_respects_team_access() -> Result<()> {
     let team_id = app.teams.create("Viewers")?;
     let admin = common::login(&client, "admin", "testtest").await;
     client
-        .put_with_headers(
-            &format!("/api/dashboard/team/{team_id}"),
+        .patch_with_headers(
+            &format!("/api/internal/teams/{team_id}"),
             json!({"displayName": "Viewers", "users": ["viewer"], "projects": ["visible"]}),
             vec![("cookie".into(), common::cookie_header(&admin))],
         )
         .await
         .assert_status_success();
 
-    client.get("/api/dashboard/entities").await.assert_status(StatusCode::UNAUTHORIZED);
+    client.get("/api/internal/entities").await.assert_status(StatusCode::UNAUTHORIZED);
     let admin_headers = vec![("cookie".into(), common::cookie_header(&admin))];
-    let admin_list: Value = client.get_with_headers("/api/dashboard/entities", admin_headers).await.json();
+    let admin_list: Value = client.get_with_headers("/api/internal/entities", admin_headers).await.json();
     assert_eq!(admin_list["entities"].as_array().unwrap().len(), 2);
     let viewer = common::login(&client, "viewer", "testtest").await;
     let headers = || vec![("cookie".into(), common::cookie_header(&viewer))];
-    let listed: Value = client.get_with_headers("/api/dashboard/entities", headers()).await.json();
+    let listed: Value = client.get_with_headers("/api/internal/entities", headers()).await.json();
     assert_eq!(
         listed["entities"],
         json!([{"id": "allowed", "displayName": "Allowed", "projects": [{"id": "visible", "displayName": "Visible", "visibility": "private"}]}])
@@ -83,56 +83,61 @@ async fn teams_grant_project_read_access() -> Result<()> {
     let admin_headers = || vec![("cookie".into(), common::cookie_header(&admin))];
     let viewer_headers = || vec![("cookie".into(), common::cookie_header(&viewer))];
 
-    client.get_with_headers("/api/dashboard/teams", viewer_headers()).await.assert_status(StatusCode::FORBIDDEN);
+    client.get_with_headers("/api/internal/teams", viewer_headers()).await.assert_status(StatusCode::FORBIDDEN);
     client
-        .get_with_headers("/api/dashboard/project/private", viewer_headers())
+        .get_with_headers("/api/internal/projects/private", viewer_headers())
         .await
         .assert_status(StatusCode::NOT_FOUND);
     let created: Value = client
-        .post_with_headers("/api/dashboard/teams", json!({"displayName": "Engineering"}), admin_headers())
+        .post_with_headers("/api/internal/teams", json!({"displayName": "Engineering"}), admin_headers())
         .await
         .json();
     let team_id = created["id"].as_str().unwrap();
     assert_eq!(team_id.len(), 16);
     client
-        .put_with_headers(
-            &format!("/api/dashboard/team/{team_id}"),
+        .patch_with_headers(
+            &format!("/api/internal/teams/{team_id}"),
             json!({"displayName": "Engineering", "users": ["viewer"], "projects": ["private"]}),
             admin_headers(),
         )
         .await
         .assert_status_success();
-    let teams: Value = client.get_with_headers("/api/dashboard/teams", admin_headers()).await.json();
+    let teams: Value = client.get_with_headers("/api/internal/teams", admin_headers()).await.json();
     assert_eq!(teams["teams"][0]["id"], team_id);
     assert_eq!(teams["teams"][0]["entities"], json!([]));
     assert_eq!(teams["teams"][0]["projects"], json!(["private"]));
-    client.get_with_headers("/api/dashboard/project/private", viewer_headers()).await.assert_status_success();
+    client.get_with_headers("/api/internal/projects/private", viewer_headers()).await.assert_status_success();
     client
-        .put_with_headers("/api/dashboard/user/viewer", json!({"role": "admin", "teams": ["missing"]}), admin_headers())
+        .patch_with_headers(
+            "/api/internal/users/viewer",
+            json!({"role": "admin", "teams": ["missing"]}),
+            admin_headers(),
+        )
         .await
         .assert_status(StatusCode::BAD_REQUEST);
     assert_eq!(app.users.get("viewer")?.role, UserRole::User);
     client
-        .put_with_headers("/api/dashboard/user/viewer", json!({"role": "user", "teams": []}), admin_headers())
+        .patch_with_headers("/api/internal/users/viewer", json!({"role": "user", "teams": []}), admin_headers())
         .await
         .assert_status_success();
     client
-        .get_with_headers("/api/dashboard/project/private", viewer_headers())
+        .get_with_headers("/api/internal/projects/private", viewer_headers())
         .await
         .assert_status(StatusCode::NOT_FOUND);
     client
-        .put_with_headers("/api/dashboard/user/viewer", json!({"role": "user", "teams": [team_id]}), admin_headers())
+        .patch_with_headers("/api/internal/users/viewer", json!({"teams": [team_id]}), admin_headers())
         .await
         .assert_status_success();
-    client.get_with_headers("/api/dashboard/project/private", viewer_headers()).await.assert_status_success();
-    let listed: Value = client.get_with_headers("/api/dashboard/projects", viewer_headers()).await.json();
+    assert_eq!(app.users.get("viewer")?.role, UserRole::User);
+    client.get_with_headers("/api/internal/projects/private", viewer_headers()).await.assert_status_success();
+    let listed: Value = client.get_with_headers("/api/internal/projects", viewer_headers()).await.json();
     assert_eq!(listed["projects"][0]["id"], "private");
     client
-        .delete_with_headers(&format!("/api/dashboard/team/{team_id}"), admin_headers())
+        .delete_with_headers(&format!("/api/internal/teams/{team_id}"), admin_headers())
         .await
         .assert_status_success();
     client
-        .get_with_headers("/api/dashboard/project/private", viewer_headers())
+        .get_with_headers("/api/internal/projects/private", viewer_headers())
         .await
         .assert_status(StatusCode::NOT_FOUND);
     Ok(())
@@ -153,13 +158,13 @@ async fn internal_projects_require_a_session() -> Result<()> {
         },
         &[],
     )?;
-    client.get("/api/dashboard/project/staff").await.assert_status(StatusCode::NOT_FOUND);
-    let listed: Value = client.get("/api/dashboard/projects").await.json();
+    client.get("/api/internal/projects/staff").await.assert_status(StatusCode::NOT_FOUND);
+    let listed: Value = client.get("/api/internal/projects").await.json();
     assert_eq!(listed["projects"], json!([]));
     let cookies = common::login(&client, "viewer", "testtest").await;
     let headers = || vec![("cookie".into(), common::cookie_header(&cookies))];
-    client.get_with_headers("/api/dashboard/project/staff", headers()).await.assert_status_success();
-    let listed: Value = client.get_with_headers("/api/dashboard/projects", headers()).await.json();
+    client.get_with_headers("/api/internal/projects/staff", headers()).await.assert_status_success();
+    let listed: Value = client.get_with_headers("/api/internal/projects", headers()).await.json();
     assert_eq!(listed["projects"][0]["id"], "staff");
     assert_eq!(listed["projects"][0]["visibility"], "internal");
     Ok(())
@@ -178,7 +183,7 @@ async fn admin_manages_api_keys() -> Result<()> {
 
     client
         .post_with_headers(
-            "/api/dashboard/api-keys",
+            "/api/internal/api-keys",
             json!({ "displayName": "Unsupported", "entities": [], "projects": [], "permissions": ["project:read"], "expiration": "never" }),
             headers(),
         )
@@ -187,7 +192,7 @@ async fn admin_manages_api_keys() -> Result<()> {
 
     let created = client
         .post_with_headers(
-            "/api/dashboard/api-keys",
+            "/api/internal/api-keys",
             json!({ "displayName": "Production", "entities": ["service"], "projects": [], "permissions": ["events:batch"], "expiration": "never" }),
             headers(),
         )
@@ -198,7 +203,7 @@ async fn admin_manages_api_keys() -> Result<()> {
     assert!(plaintext.starts_with("liw_"));
     let key_id = created["key"]["id"].as_str().expect("key ID");
 
-    let listed = client.get_with_headers("/api/dashboard/api-keys", headers()).await;
+    let listed = client.get_with_headers("/api/internal/api-keys", headers()).await;
     listed.assert_status_success();
     assert_eq!(listed.header("cache-control"), "private, no-store");
     let listed: Value = listed.json();
@@ -209,7 +214,7 @@ async fn admin_manages_api_keys() -> Result<()> {
     let viewer_cookies = common::login(&client, "viewer", "testtest").await;
     client
         .post_with_headers(
-            &format!("/api/dashboard/api-keys/{key_id}/regenerate"),
+            &format!("/api/internal/api-keys/{key_id}/regenerate"),
             json!({"expiration": "never"}),
             vec![("cookie".to_string(), common::cookie_header(&viewer_cookies))],
         )
@@ -218,8 +223,8 @@ async fn admin_manages_api_keys() -> Result<()> {
     assert!(app.api_keys.authenticate(plaintext)?.is_some());
 
     client
-        .put_with_headers(
-            &format!("/api/dashboard/api-keys/{key_id}"),
+        .patch_with_headers(
+            &format!("/api/internal/api-keys/{key_id}"),
             json!({ "displayName": "Production API", "entities": ["other"], "projects": [], "permissions": [] }),
             headers(),
         )
@@ -231,7 +236,7 @@ async fn admin_manages_api_keys() -> Result<()> {
     assert!(!access.access.can_access_entity("other", AccessPermission::EventsBatch));
     let regenerated = client
         .post_with_headers(
-            &format!("/api/dashboard/api-keys/{key_id}/regenerate"),
+            &format!("/api/internal/api-keys/{key_id}/regenerate"),
             json!({"expiration": "7_days"}),
             headers(),
         )
@@ -244,7 +249,7 @@ async fn admin_manages_api_keys() -> Result<()> {
     let replacement = regenerated["plaintext"].as_str().unwrap();
     assert!(app.api_keys.authenticate(replacement)?.is_some());
 
-    client.delete_with_headers(&format!("/api/dashboard/api-keys/{key_id}"), headers()).await.assert_status_success();
+    client.delete_with_headers(&format!("/api/internal/api-keys/{key_id}"), headers()).await.assert_status_success();
     assert!(app.api_keys.authenticate(plaintext)?.is_none());
     assert!(app.api_keys.authenticate(replacement)?.is_none());
     Ok(())
@@ -260,8 +265,8 @@ async fn admin_cannot_delete_self_using_different_casing() -> Result<()> {
     let cookies = common::login(&client, "admin", "testtest").await;
     let headers = vec![("cookie".to_string(), common::cookie_header(&cookies))];
 
-    client.delete_with_headers("/api/dashboard/user/Admin", headers.clone()).await.assert_status(StatusCode::FORBIDDEN);
-    client.get_with_headers("/api/dashboard/auth/me", headers).await.assert_status_success();
+    client.delete_with_headers("/api/internal/users/Admin", headers.clone()).await.assert_status(StatusCode::FORBIDDEN);
+    client.get_with_headers("/api/internal/me", headers).await.assert_status_success();
     common::login(&client, "admin", "testtest").await;
 
     Ok(())
@@ -279,8 +284,8 @@ async fn relationship_updates_are_atomic() -> Result<()> {
     app.entities.create(&Entity { id: "existing-entity".into(), display_name: "Existing entity".into() }, &[])?;
     client
         .post_with_headers(
-            "/api/dashboard/project/failed-project",
-            json!({
+            "/api/internal/projects",
+            json!({"id":"failed-project",
                 "displayName": "Failed project",
                 "visibility": "private",
                 "secret": null,
@@ -303,7 +308,7 @@ async fn relationship_updates_are_atomic() -> Result<()> {
     )?;
     client
         .post_with_headers(
-            "/api/dashboard/entity",
+            "/api/internal/entities",
             json!({
                 "id": "failed-entity",
                 "displayName": "Failed entity",
@@ -326,13 +331,26 @@ async fn relationship_updates_are_atomic() -> Result<()> {
         &["existing-entity".to_string()],
     )?;
     client
-        .put_with_headers(
-            "/api/dashboard/project/updated-project",
-            json!({ "entities": ["new-entity", "missing-entity"] }),
+        .patch_with_headers(
+            "/api/internal/projects/updated-project",
+            json!({ "project": { "displayName": "Should not persist" }, "entities": ["new-entity", "missing-entity"] }),
             headers(),
         )
         .await
         .assert_status(StatusCode::BAD_REQUEST);
+    assert_eq!(app.projects.entity_ids("updated-project")?, vec!["existing-entity"]);
+    assert_eq!(app.projects.get("updated-project")?.display_name, "Updated project");
+    client
+        .patch_with_headers(
+            "/api/internal/projects/updated-project",
+            json!({ "project": { "displayName": "Renamed" } }),
+            headers(),
+        )
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    let project = app.projects.get("updated-project")?;
+    assert_eq!(project.display_name, "Renamed");
+    assert_eq!(project.visibility, ProjectVisibility::Private);
     assert_eq!(app.projects.entity_ids("updated-project")?, vec!["existing-entity"]);
 
     app.projects.create(
@@ -349,8 +367,8 @@ async fn relationship_updates_are_atomic() -> Result<()> {
         &["existing-project".to_string()],
     )?;
     client
-        .put_with_headers(
-            "/api/dashboard/entity/updated-entity",
+        .patch_with_headers(
+            "/api/internal/entities/updated-entity",
             json!({ "projects": ["new-project", "missing-project"] }),
             headers(),
         )
@@ -430,8 +448,7 @@ async fn pruning_supports_dry_run_and_is_idempotent() -> Result<()> {
     };
     assert_eq!(state("pruned-entity")?, (3, 2, 2, 2));
 
-    let response =
-        client.post_with_headers("/api/dashboard/settings/prune", json!({ "dryRun": true }), headers()).await;
+    let response = client.post_with_headers("/api/internal/settings/prune", json!({ "dryRun": true }), headers()).await;
     response.assert_status_success();
     let body: Value = response.json();
     assert_eq!(
@@ -448,13 +465,13 @@ async fn pruning_supports_dry_run_and_is_idempotent() -> Result<()> {
     assert_eq!(state("pruned-entity")?, (3, 2, 2, 2));
 
     let response =
-        client.post_with_headers("/api/dashboard/settings/prune", json!({ "dryRun": false }), headers()).await;
+        client.post_with_headers("/api/internal/settings/prune", json!({ "dryRun": false }), headers()).await;
     response.assert_status_success();
     assert_eq!(state("pruned-entity")?, (2, 0, 0, 0));
     assert_eq!(state("preserved-entity")?, (2, 2, 2, 2));
 
     let response =
-        client.post_with_headers("/api/dashboard/settings/prune", json!({ "dryRun": false }), headers()).await;
+        client.post_with_headers("/api/internal/settings/prune", json!({ "dryRun": false }), headers()).await;
     response.assert_status_success();
     let body: Value = response.json();
     let stats = prune_stats(&body, "pruned-entity");

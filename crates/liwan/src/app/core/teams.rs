@@ -67,56 +67,49 @@ impl LiwanTeams {
         Ok(id)
     }
 
-    /// Replace a team's name, members, and project grants atomically.
-    pub fn update(
+    /// Apply changes to a team's name, members, and grants atomically.
+    pub fn patch(
         &self,
         id: &str,
-        display_name: &str,
-        users: &[String],
-        projects: &AccessScope,
+        display_name: Option<&str>,
+        users: Option<&[String]>,
+        projects: Option<&AccessScope>,
         entities: Option<&AccessScope>,
     ) -> Result<bool> {
-        if display_name.trim().is_empty() {
+        let display_name = display_name.map(str::trim);
+        if display_name == Some("") {
             bail!("team name cannot be empty");
         }
         let mut conn = self.pool.get()?;
         let tx = conn.transaction()?;
-        let all_projects = matches!(projects, AccessScope::All);
         if tx.execute(
-            "update teams set display_name = ?, all_projects = ? where id = ?",
-            rusqlite::params![display_name.trim(), all_projects, id],
-        )? == 0
-        {
+            "update teams set display_name = coalesce(?1, display_name), all_projects = coalesce(?2, all_projects) where id = ?3",
+            rusqlite::params![display_name, projects.map(|scope| matches!(scope, AccessScope::All)), id],
+        )? == 0 {
             return Ok(false);
         }
-        for username in users {
-            if !tx.prepare_cached("select 1 from users where username = ?")?.exists([username])? {
-                bail!("user not found: {username}");
+        if let Some(users) = users {
+            tx.execute("delete from team_users where team_id = ?", [id])?;
+            for username in users {
+                if !tx.prepare_cached("select 1 from users where username = ?")?.exists([username])? {
+                    bail!("user not found: {username}");
+                }
+                tx.execute("insert or ignore into team_users (team_id, username) values (?, ?)", (id, username))?;
             }
         }
-        let selected_projects = match projects {
-            AccessScope::All => &[][..],
-            AccessScope::Selected(ids) => ids.as_slice(),
-        };
-        for project_id in selected_projects {
-            if !tx.prepare_cached("select 1 from projects where id = ?")?.exists([project_id])? {
-                bail!("project not found: {project_id}");
-            }
-        }
-        if let Some(AccessScope::Selected(ids)) = entities {
-            for entity_id in ids {
-                if !tx.prepare_cached("select 1 from entities where id = ?")?.exists([entity_id])? {
-                    bail!("entity not found: {entity_id}");
+        if let Some(projects) = projects {
+            tx.execute("delete from team_projects where team_id = ?", [id])?;
+            if let AccessScope::Selected(ids) = projects {
+                for project_id in ids {
+                    if !tx.prepare_cached("select 1 from projects where id = ?")?.exists([project_id])? {
+                        bail!("project not found: {project_id}");
+                    }
+                    tx.execute(
+                        "insert or ignore into team_projects (team_id, project_id) values (?, ?)",
+                        (id, project_id),
+                    )?;
                 }
             }
-        }
-        tx.execute("delete from team_users where team_id = ?", [id])?;
-        tx.execute("delete from team_projects where team_id = ?", [id])?;
-        for username in users {
-            tx.execute("insert or ignore into team_users (team_id, username) values (?, ?)", (id, username))?;
-        }
-        for project_id in selected_projects {
-            tx.execute("insert or ignore into team_projects (team_id, project_id) values (?, ?)", (id, project_id))?;
         }
         if let Some(entities) = entities {
             tx.execute(
@@ -126,6 +119,9 @@ impl LiwanTeams {
             tx.execute("delete from team_entities where team_id = ?", [id])?;
             if let AccessScope::Selected(ids) = entities {
                 for entity_id in ids {
+                    if !tx.prepare_cached("select 1 from entities where id = ?")?.exists([entity_id])? {
+                        bail!("entity not found: {entity_id}");
+                    }
                     tx.execute(
                         "insert or ignore into team_entities (team_id, entity_id) values (?, ?)",
                         (id, entity_id),
@@ -216,11 +212,11 @@ mod tests {
             .unwrap();
         assert!(!can_view_project(&project, app.sessions.get(session).unwrap().as_ref()));
         app.teams
-            .update(
+            .patch(
                 &editors_id,
-                "Reviewers",
-                &["alice".into()],
-                &AccessScope::Selected(vec![]),
+                Some("Reviewers"),
+                Some(&["alice".into()]),
+                Some(&AccessScope::Selected(vec![])),
                 Some(&AccessScope::Selected(vec!["site".into()])),
             )
             .unwrap();
@@ -231,7 +227,13 @@ mod tests {
         assert!(!can_view_project(&project, Some(&scoped_user)));
 
         app.teams
-            .update(&editors_id, "Reviewers", &["alice".into()], &AccessScope::Selected(vec!["private".into()]), None)
+            .patch(
+                &editors_id,
+                Some("Reviewers"),
+                Some(&["alice".into()]),
+                Some(&AccessScope::Selected(vec!["private".into()])),
+                None,
+            )
             .unwrap();
         let user = app.sessions.get(session).unwrap().unwrap();
         assert!(can_view_project(&project, Some(&user)));
@@ -242,7 +244,13 @@ mod tests {
         assert!(app.teams.all().unwrap()[0].access.permissions.contains(&AccessPermission::ProjectRead));
         let auditors_id = app.teams.create("Auditors").unwrap();
         app.teams
-            .update(&auditors_id, "Auditors", &["alice".into()], &AccessScope::Selected(vec!["private".into()]), None)
+            .patch(
+                &auditors_id,
+                Some("Auditors"),
+                Some(&["alice".into()]),
+                Some(&AccessScope::Selected(vec!["private".into()])),
+                None,
+            )
             .unwrap();
         assert!(
             matches!(&app.sessions.get(session).unwrap().unwrap().access.projects, AccessScope::Selected(ids) if ids == &["private"])
@@ -250,12 +258,24 @@ mod tests {
 
         assert!(
             app.teams
-                .update(&editors_id, "Reviewers", &["missing".into()], &AccessScope::Selected(vec![]), None)
+                .patch(
+                    &editors_id,
+                    Some("Reviewers"),
+                    Some(&["missing".into()]),
+                    Some(&AccessScope::Selected(vec![])),
+                    None
+                )
                 .is_err()
         );
         assert!(can_view_project(&project, app.sessions.get(session).unwrap().as_ref()));
         app.teams
-            .update(&editors_id, "Reviewers", &["alice".into()], &AccessScope::All, Some(&AccessScope::All))
+            .patch(
+                &editors_id,
+                Some("Reviewers"),
+                Some(&["alice".into()]),
+                Some(&AccessScope::All),
+                Some(&AccessScope::All),
+            )
             .unwrap();
         let editors = app.teams.all().unwrap().into_iter().find(|team| team.id == editors_id).unwrap();
         assert!(matches!(editors.access.projects, AccessScope::All));
@@ -264,7 +284,9 @@ mod tests {
         assert!(matches!(all_user.access.projects, AccessScope::All));
         assert!(matches!(all_user.access.entities, AccessScope::All));
         assert!(can_view_project(&other, Some(&all_user)));
-        app.teams.update(&editors_id, "Reviewers", &["alice".into()], &AccessScope::Selected(vec![]), None).unwrap();
+        app.teams
+            .patch(&editors_id, Some("Reviewers"), Some(&["alice".into()]), Some(&AccessScope::Selected(vec![])), None)
+            .unwrap();
         let editors = app.teams.all().unwrap().into_iter().find(|team| team.id == editors_id).unwrap();
         assert!(matches!(editors.access.entities, AccessScope::All));
         assert!(can_view_project(&project, app.sessions.get(session).unwrap().as_ref()));

@@ -7,46 +7,46 @@ const staleTime = 5_000;
 
 export const meQuery = {
 	queryKey: ["me"],
-	queryFn: () => api["/api/dashboard/auth/me"].get().json(),
+	queryFn: () => api["/api/internal/me"].get().json(),
 	staleTime: 5 * 60_000,
 	retry: false,
 };
 
 export const entitiesQuery = {
 	queryKey: ["entities"],
-	queryFn: () => api["/api/dashboard/entities"].get().json(),
+	queryFn: () => api["/api/internal/entities"].get().json(),
 	staleTime,
 	retry: false,
 };
 
 export const usersQuery = {
 	queryKey: ["users"],
-	queryFn: () => api["/api/dashboard/users"].get().json(),
+	queryFn: () => api["/api/internal/users"].get().json(),
 	staleTime,
 	retry: false,
 };
 
 export const teamsQuery = {
 	queryKey: ["teams"],
-	queryFn: () => api["/api/dashboard/teams"].get().json(),
+	queryFn: () => api["/api/internal/teams"].get().json(),
 	staleTime,
 };
 
 export const apiKeysQuery = {
 	queryKey: ["api_keys"],
-	queryFn: () => api["/api/dashboard/api-keys"].get().json(),
+	queryFn: () => api["/api/internal/api-keys"].get().json(),
 	staleTime,
 };
 
 export const collectionQuery = {
 	queryKey: ["collection-settings"],
-	queryFn: () => api["/api/dashboard/settings"].get().json(),
+	queryFn: () => api["/api/internal/settings"].get().json(),
 	staleTime: 30_000,
 };
 
 export const authenticationQuery = {
 	queryKey: ["authentication-settings"],
-	queryFn: () => api["/api/dashboard/admin/auth"].get().json(),
+	queryFn: () => api["/api/internal/settings/authentication"].get().json(),
 	staleTime,
 };
 

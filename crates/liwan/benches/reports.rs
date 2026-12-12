@@ -1,7 +1,7 @@
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use jiff::{SignedDuration, Timestamp};
 use liwan::app::Liwan;
-use liwan::app::reports::{self, DateRange, Dimension, GraphInterval, Metric};
+use liwan::app::reports::{DateRange, Dimension, Metric, TimeseriesInterval, queries};
 use liwan::config::Config;
 use std::time::Duration;
 
@@ -30,7 +30,7 @@ fn benchmark_reports(c: &mut Criterion) {
         start: Timestamp::now().checked_sub(SignedDuration::from_hours(8760)).expect("failed to build range start"),
         end: Timestamp::now(),
     };
-    let day_buckets = reports::build_graph_buckets(&range, GraphInterval::Day, Some("UTC"), 2000)
+    let day_buckets = queries::build_timeseries_buckets(&range, TimeseriesInterval::Day, Some("UTC"), 2000)
         .expect("failed to build day buckets for benchmark");
     let ranges = [range];
     let buckets = [day_buckets];
@@ -41,10 +41,10 @@ fn benchmark_reports(c: &mut Criterion) {
         let mut group = c.benchmark_group("report_meta");
         configure_group(&mut group);
         group.bench_function("earliest_timestamp", |b| {
-            b.iter(|| reports::earliest_timestamp(&conn, &entities).expect("earliest_timestamp failed"));
+            b.iter(|| queries::earliest_event(&conn, &entities, None).expect("earliest_event failed"));
         });
         group.bench_function("online_users", |b| {
-            b.iter(|| reports::online_users(&conn, &entities).expect("online_users failed"));
+            b.iter(|| queries::online_users(&conn, &entities).expect("online_users failed"));
         });
         group.finish();
     }
@@ -64,13 +64,13 @@ fn benchmark_reports(c: &mut Criterion) {
         let comparison_buckets = comparison_ranges
             .iter()
             .map(|range| {
-                reports::build_graph_buckets(range, GraphInterval::Day, Some("UTC"), 2000)
+                queries::build_timeseries_buckets(range, TimeseriesInterval::Day, Some("UTC"), 2000)
                     .expect("failed to build comparison buckets")
             })
             .collect::<Vec<_>>();
         group.bench_function("graph", |b| {
             b.iter(|| {
-                reports::overall_report(
+                queries::timeseries_report(
                     &conn,
                     &entities,
                     "pageview",
@@ -84,13 +84,13 @@ fn benchmark_reports(c: &mut Criterion) {
         });
         group.bench_function("stats", |b| {
             b.iter(|| {
-                reports::overall_stats(&conn, &entities, "pageview", &comparison_ranges, &[], &app.config.limits)
+                queries::overall_stats(&conn, &entities, "pageview", &comparison_ranges, &[], &app.config.limits)
                     .expect("comparison stats failed")
             })
         });
         group.bench_function("dimension", |b| {
             b.iter(|| {
-                reports::dimension_report(
+                queries::breakdowns_report(
                     &conn,
                     &entities,
                     "pageview",
@@ -107,7 +107,7 @@ fn benchmark_reports(c: &mut Criterion) {
         });
         group.bench_function("custom_events", |b| {
             b.iter(|| {
-                reports::custom_events_report(&conn, &entities, &comparison_ranges, &[], 100)
+                queries::custom_events_report(&conn, &entities, &comparison_ranges, &[], 100)
                     .expect("comparison custom events failed")
             })
         });
@@ -115,13 +115,13 @@ fn benchmark_reports(c: &mut Criterion) {
     }
 
     {
-        let mut group = c.benchmark_group("overall_report");
+        let mut group = c.benchmark_group("timeseries_report");
         configure_group(&mut group);
         for metric in [Metric::Views, Metric::UniqueVisitors, Metric::BounceRate, Metric::AvgTimeOnSite] {
             group.bench_with_input(BenchmarkId::new("metric", format!("{metric:?}")), &metric, |b, metric| {
                 b.iter(|| {
-                    reports::overall_report(&conn, &entities, "pageview", &ranges, &buckets, &[], metric)
-                        .expect("overall_report failed")
+                    queries::timeseries_report(&conn, &entities, "pageview", &ranges, &buckets, &[], metric)
+                        .expect("timeseries_report failed")
                 });
             });
         }
@@ -133,7 +133,7 @@ fn benchmark_reports(c: &mut Criterion) {
         configure_group(&mut group);
         group.bench_function("all_metrics", |b| {
             b.iter(|| {
-                reports::overall_stats(&conn, &entities, "pageview", &ranges, &[], &app.config.limits)
+                queries::overall_stats(&conn, &entities, "pageview", &ranges, &[], &app.config.limits)
                     .expect("overall_stats failed")
             });
         });
@@ -145,14 +145,14 @@ fn benchmark_reports(c: &mut Criterion) {
         configure_group(&mut group);
         group.bench_function("counts", |b| {
             b.iter(|| {
-                reports::custom_events_report(&conn, &entities, &ranges, &[], 100).expect("custom_events_report failed")
+                queries::custom_events_report(&conn, &entities, &ranges, &[], 100).expect("custom_events_report failed")
             });
         });
         group.finish();
     }
 
     {
-        let mut group = c.benchmark_group("dimension_report");
+        let mut group = c.benchmark_group("breakdowns_report");
         configure_group(&mut group);
         let dimension = Dimension::Url;
         for metric in [Metric::Views, Metric::UniqueVisitors, Metric::BounceRate, Metric::AvgTimeOnSite] {
@@ -161,7 +161,7 @@ fn benchmark_reports(c: &mut Criterion) {
                 &metric,
                 |b, metric| {
                     b.iter(|| {
-                        reports::dimension_report(
+                        queries::breakdowns_report(
                             &conn,
                             &entities,
                             "pageview",
@@ -173,7 +173,7 @@ fn benchmark_reports(c: &mut Criterion) {
                             1000,
                             0,
                         )
-                        .expect("dimension_report failed")
+                        .expect("breakdowns_report failed")
                     });
                 },
             );

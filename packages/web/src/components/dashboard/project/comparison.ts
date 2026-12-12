@@ -14,7 +14,7 @@ import {
 } from "date-fns";
 
 import { DateRange } from "@/api/ranges";
-import type { DimensionTableRow } from "@/constants";
+import type { DimensionTableRow, ReportRange } from "@/constants";
 
 export type ComparisonPreset = "previous" | "week" | "year";
 export type Comparison = { mode: "off" | ComparisonPreset } | { mode: "custom"; start: Date };
@@ -174,8 +174,8 @@ export const getReportRanges = (range: DateRange, comparison?: ComparisonRange) 
 };
 
 /** Summary stats compare with the immediately preceding span when no comparison is selected. */
-export const getStatsReportRanges = (range: DateRange, comparison?: ComparisonRange) => {
-	if (range.variant === "allTime") return [range.toAPI()];
+export const getStatsReportRanges = (range: DateRange, comparison?: ComparisonRange): ReportRange[] => {
+	if (range.variant === "allTime") return [{ start: "first_event", end: "now" }];
 	if (comparison) return getReportRanges(range, comparison);
 
 	const current = range.toAPI();

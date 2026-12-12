@@ -560,6 +560,27 @@ pub struct User {
     pub access: Access,
 }
 
+/// Project access for anonymous and signed-in readers.
+pub(crate) enum ProjectAccess {
+    Anonymous,
+    Account(User),
+}
+
+impl ProjectAccess {
+    /// Check direct or discovery access to a project.
+    pub(crate) fn allows(&self, project: &Project, discover: bool) -> bool {
+        let visible = if discover {
+            crate::utils::validate::can_enumerate_project
+        } else {
+            crate::utils::validate::can_view_project
+        };
+        match self {
+            Self::Anonymous => visible(project, None),
+            Self::Account(user) => visible(project, Some(user)),
+        }
+    }
+}
+
 impl User {
     /// Check whether this user can read a project through their role or teams.
     pub fn can_read_project(&self, id: &str) -> bool {

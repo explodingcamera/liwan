@@ -25,7 +25,6 @@ import {
 	SettingsPanel,
 	SettingsTabs,
 } from "../form";
-import type { Tag } from "../tags";
 import { Tags } from "../tags";
 
 export { CreateProject } from "./dialogs";
@@ -129,18 +128,18 @@ const ProjectSettingsContent = ({ projectId }: { projectId: string }) => {
 		queryKey: displayQueryKey,
 		enabled: !!project,
 		queryFn: () =>
-			api["/api/dashboard/project/{project_id}/settings"].get({ params: { project_id: projectId } }).json(),
+			api["/api/internal/projects/{project_id}/settings"].get({ params: { project_id: projectId } }).json(),
 	});
 	const updateProject = useMutation({
 		scope: { id: `project:${projectId}` },
-		mutationFn: api["/api/dashboard/project/{project_id}"].put,
+		mutationFn: api["/api/internal/projects/{project_id}"].patch,
 		onSuccess: () => createToast("Project updated", "success"),
 		onError: () => createToast("Failed to update project", "error"),
 		onSettled: invalidateProjects,
 	});
 	const updateDisplay = useMutation({
 		scope: { id: `project-display:${projectId}` },
-		mutationFn: api["/api/dashboard/project/{project_id}/settings"].put,
+		mutationFn: api["/api/internal/projects/{project_id}/settings"].patch,
 		onSuccess: () => createToast("Project display updated", "success"),
 		onError: () => createToast("Failed to update project display", "error"),
 		onSettled: () => Promise.all([queryClient.invalidateQueries({ queryKey: displayQueryKey }), invalidateProjects()]),
@@ -148,7 +147,10 @@ const ProjectSettingsContent = ({ projectId }: { projectId: string }) => {
 	const pending = updateProject.isPending ? updateProject.variables?.json : undefined;
 	const displayName = pending?.project?.displayName ?? project?.displayName ?? "";
 	const visibility = pending?.project?.visibility ?? project?.visibility ?? "private";
-	const settings = updateDisplay.isPending ? updateDisplay.variables?.json : displaySettings.data;
+	const settings = displaySettings.data && {
+		...displaySettings.data,
+		...(updateDisplay.isPending ? updateDisplay.variables?.json : undefined),
+	};
 
 	const entityTags = useMemo(
 		() =>
@@ -163,15 +165,8 @@ const ProjectSettingsContent = ({ projectId }: { projectId: string }) => {
 		? pending.entities.map((id) => entityTags.find((tag) => tag.value === id) ?? { value: id, label: id })
 		: (project?.entities.map((entity) => ({ value: entity.id, label: entity.displayName })) ?? []);
 
-	const saveProject = (nextDisplayName: string, nextVisibility: ProjectVisibility, nextEntities: Tag[]) => {
-		if (!project) return;
-		updateProject.mutate({
-			params: { project_id: project.id },
-			json: {
-				project: { displayName: nextDisplayName, visibility: nextVisibility },
-				entities: nextEntities.map((tag) => tag.value),
-			},
-		});
+	const saveProject = (json: Parameters<typeof updateProject.mutate>[0]["json"]) => {
+		updateProject.mutate({ params: { project_id: projectId }, json });
 	};
 
 	const setDisplay = (key: DisplayKey, name: string, display: DisplayOverride) => {
@@ -181,7 +176,7 @@ const ProjectSettingsContent = ({ projectId }: { projectId: string }) => {
 		else overrides[name] = display;
 		updateDisplay.mutate({
 			params: { project_id: project.id },
-			json: { ...settings, [key]: overrides },
+			json: { [key]: overrides },
 		});
 	};
 
@@ -191,7 +186,7 @@ const ProjectSettingsContent = ({ projectId }: { projectId: string }) => {
 			<ToggleGroup
 				aria-label={`${label} display`}
 				className={styles.segmented}
-				value={[settings?.[key][name] ?? "auto"]}
+				value={[settings?.[key]?.[name] ?? "auto"]}
 				onValueChange={(values) => {
 					const next = values.at(-1);
 					if ((displayOverrides as readonly string[]).includes(next ?? "")) {
@@ -232,7 +227,7 @@ const ProjectSettingsContent = ({ projectId }: { projectId: string }) => {
 								const name = event.currentTarget.value.trim() || project.id;
 								setNameDraft(undefined);
 								if (name !== displayName) {
-									saveProject(name, visibility, selectedEntities);
+									saveProject({ project: { displayName: name } });
 								}
 							}}
 							autoComplete="off"
@@ -248,7 +243,7 @@ const ProjectSettingsContent = ({ projectId }: { projectId: string }) => {
 							value={visibility}
 							onChange={(event) => {
 								const next = event.currentTarget.value as ProjectVisibility;
-								saveProject(displayName, next, selectedEntities);
+								saveProject({ project: { visibility: next } });
 							}}
 						>
 							<option value="private">Private</option>
@@ -263,12 +258,11 @@ const ProjectSettingsContent = ({ projectId }: { projectId: string }) => {
 						selected={selectedEntities}
 						suggestions={entityTags}
 						onAdd={(tag) => {
-							const next = [...selectedEntities, tag];
-							saveProject(displayName, visibility, next);
+							saveProject({ entities: [...selectedEntities, tag].map((entity) => entity.value) });
 						}}
 						onDelete={(i) => {
 							const next = selectedEntities.filter((_, index) => index !== i);
-							saveProject(displayName, visibility, next);
+							saveProject({ entities: next.map((entity) => entity.value) });
 						}}
 					/>
 					<div className={styles.dangerZone}>

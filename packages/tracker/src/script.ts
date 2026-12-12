@@ -107,6 +107,7 @@ const logError = (error: unknown) => log(error instanceof Error ? error.message 
 const post = (url: string, payload: unknown) =>
 	fetch(url, {
 		method: "POST",
+		credentials: "omit",
 		headers: { "Content-Type": "text/plain;charset=UTF-8" },
 		keepalive: true,
 		body: JSON.stringify(payload),

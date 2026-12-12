@@ -144,6 +144,7 @@ export const Project = () => {
 	);
 	const {
 		stats,
+		reportDates,
 		isLoading: statsLoading,
 		isUpdating: statsUpdating,
 		isError: statsError,
@@ -152,11 +153,22 @@ export const Project = () => {
 		range,
 		filters: visibleFilters,
 		eventName,
-		enabled: Boolean(activeMetric),
+		enabled: Boolean(activeMetric) || range.variant === "allTime",
 		comparisonRange,
 	});
+	const allTime = range.variant === "allTime";
+	const reportRange = useMemo(
+		() =>
+			allTime && reportDates
+				? new DateRange({ start: new Date(reportDates.start), end: new Date(Date.parse(reportDates.end) - 1) })
+				: range,
+		[allTime, reportDates, range],
+	);
 	const [secondaryReportsStarted, setSecondaryReportsStarted] = useState(false);
 	const enableSecondaryReports = secondaryReportsStarted || !activeMetric || stats !== undefined || statsError;
+	const reportRangeReady = !allTime || reportDates != null;
+	const enableRangeReports = enableSecondaryReports && reportRangeReady;
+	const emptyAllTime = allTime && reportDates === null;
 	useEffect(() => {
 		if (!project || secondaryReportsStarted) return;
 		if (enableSecondaryReports) {
@@ -182,10 +194,10 @@ export const Project = () => {
 	} = useProjectGraph({
 		projectId,
 		metric: reportMetric,
-		range,
+		range: reportRange,
 		filters: visibleFilters,
 		eventName,
-		enabled: Boolean(activeMetric) && enableSecondaryReports,
+		enabled: Boolean(activeMetric) && enableRangeReports,
 		interval,
 		comparisonRange,
 	});
@@ -202,13 +214,13 @@ export const Project = () => {
 			// biome-ignore lint/style/noNonNullAssertion: this is safe because code using this query will only run when project is defined.
 			project: project!,
 			metric: reportMetric,
-			range,
+			range: reportRange,
 			filters: visibleFilters,
 			eventName,
 			comparisonRange,
-			enabled: enableSecondaryReports,
+			enabled: enableRangeReports,
 		}),
-		[project, reportMetric, range, visibleFilters, eventName, comparisonRange, enableSecondaryReports],
+		[project, reportMetric, reportRange, visibleFilters, eventName, comparisonRange, enableRangeReports],
 	);
 
 	useEffect(() => {
@@ -286,8 +298,7 @@ export const Project = () => {
 					<SelectRange
 						onSelect={setRange}
 						range={range}
-						projectId={project.id}
-						loadAllTime={enableSecondaryReports}
+						allowAllTime
 						comparison={comparison}
 						onCompare={setComparison}
 					/>
@@ -314,7 +325,9 @@ export const Project = () => {
 					)}
 				/>
 				<article className={cls(cardStyles.card, styles.graphCard)}>
-					{activeMetric ? (
+					{emptyAllTime ? (
+						<div className={styles.emptyReport}>No events recorded for this project.</div>
+					) : activeMetric ? (
 						<LineGraph
 							data={graph}
 							comparisonData={comparisonGraph}
@@ -328,39 +341,41 @@ export const Project = () => {
 							onSelectRange={selectGraphRange}
 							onUndoRange={undoGraphRange}
 							availableIntervals={availableIntervals}
-							isLoading={graphLoading || (!enableSecondaryReports && !graph)}
+							isLoading={graphLoading || (!enableRangeReports && !graph && !statsError)}
 							isUpdating={graphUpdating}
-							hasError={graphError}
+							hasError={graphError || (allTime && !reportRangeReady && statsError)}
 						/>
 					) : (
 						<div className={styles.emptyReport}>No metrics are visible for this project.</div>
 					)}
 				</article>
 			</div>
-			<div className={styles.tables}>
-				{activeMetric && pageDimensions.length > 0 && (
-					<PageDimensionTabsCard dimensions={pageDimensions} query={query} onSelect={onSelectDimRow} />
-				)}
-				{activeMetric && campaignDimensions.length > 0 && (
-					<DimensionDropdownCard dimensions={campaignDimensions} query={query} onSelect={onSelectDimRow} />
-				)}
-				{activeMetric && geoDimensions.includes("country") && (
-					<GeoCard dimensions={geoDimensions} query={query} onSelect={onSelectDimRow} />
-				)}
-				{activeMetric && geoDimensions.length > 0 && !geoDimensions.includes("country") && (
-					<DimensionTabsCard dimensions={geoDimensions} query={query} onSelect={onSelectDimRow} />
-				)}
-				{activeMetric && technologyDimensions.length > 0 && (
-					<DimensionTabsCard dimensions={technologyDimensions} query={query} onSelect={onSelectDimRow} />
-				)}
-				{activeMetric && deviceDimensions.length > 0 && (
-					<DimensionDropdownCard dimensions={deviceDimensions} query={query} onSelect={onSelectDimRow} />
-				)}
-				<CustomEventsCard query={query} onSelectEvent={selectEvent} />
-				{activeMetric && !project.hiddenDimensions.includes("property") && (
-					<PropertiesCard query={query} onSelect={toggleFilter} setFilters={setFilters} />
-				)}
-			</div>
+			{!emptyAllTime && !(allTime && !reportRangeReady && statsError) && (
+				<div className={styles.tables}>
+					{activeMetric && pageDimensions.length > 0 && (
+						<PageDimensionTabsCard dimensions={pageDimensions} query={query} onSelect={onSelectDimRow} />
+					)}
+					{activeMetric && campaignDimensions.length > 0 && (
+						<DimensionDropdownCard dimensions={campaignDimensions} query={query} onSelect={onSelectDimRow} />
+					)}
+					{activeMetric && geoDimensions.includes("country") && (
+						<GeoCard dimensions={geoDimensions} query={query} onSelect={onSelectDimRow} />
+					)}
+					{activeMetric && geoDimensions.length > 0 && !geoDimensions.includes("country") && (
+						<DimensionTabsCard dimensions={geoDimensions} query={query} onSelect={onSelectDimRow} />
+					)}
+					{activeMetric && technologyDimensions.length > 0 && (
+						<DimensionTabsCard dimensions={technologyDimensions} query={query} onSelect={onSelectDimRow} />
+					)}
+					{activeMetric && deviceDimensions.length > 0 && (
+						<DimensionDropdownCard dimensions={deviceDimensions} query={query} onSelect={onSelectDimRow} />
+					)}
+					<CustomEventsCard query={query} onSelectEvent={selectEvent} />
+					{activeMetric && !project.hiddenDimensions.includes("property") && (
+						<PropertiesCard query={query} onSelect={toggleFilter} setFilters={setFilters} />
+					)}
+				</div>
+			)}
 		</div>
 	);
 };

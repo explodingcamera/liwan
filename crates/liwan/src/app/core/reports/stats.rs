@@ -20,23 +20,18 @@ pub struct CurrentVisitorPage {
     pub visitors: u64,
 }
 
-/// Return the earliest event timestamp for the selected entities
-pub fn earliest_timestamp(conn: &DuckDBConn, entities: &[String]) -> Result<Option<Timestamp>> {
+/// Return the earliest timestamp for the selected entities, optionally filtered by event name.
+pub fn earliest_event(conn: &DuckDBConn, entities: &[String], event: Option<&str>) -> Result<Option<Timestamp>> {
     if entities.is_empty() {
         return Ok(None);
     }
 
     let vars = repeat_vars(entities.len());
-    let query = format!(
-        "--sql
-			select min(e.created_at)
-			from events e
-			where e.entity_id in ({vars});
-	"
-    );
+    let query = format!("select min(created_at) from events where entity_id in ({vars}) and (? is null or event = ?)");
 
     let mut stmt = conn.prepare_cached(&query)?;
-    let earliest_timestamp = stmt.query_row(params_from_iter(entities), |row| row.get::<_, Option<SqlTimestamp>>(0))?;
+    let params = entities.iter().map(|entity| Some(entity.as_str())).chain([event, event]);
+    let earliest_timestamp = stmt.query_row(params_from_iter(params), |row| row.get::<_, Option<SqlTimestamp>>(0))?;
     Ok(earliest_timestamp.map(|timestamp| timestamp.0))
 }
 

@@ -16,7 +16,9 @@ const getReturnTo = () => {
 	if (!requested.startsWith(`${basePath}/`) || !URL.canParse(requested, window.location.origin)) return appPath("/");
 
 	const url = new URL(requested, window.location.origin);
-	return url.origin === window.location.origin && url.pathname.startsWith(`${basePath}/`)
+	return url.origin === window.location.origin &&
+		url.pathname.startsWith(`${basePath}/`) &&
+		!url.pathname.startsWith("//")
 		? `${url.pathname}${url.search}${url.hash}`
 		: appPath("/");
 };
@@ -44,7 +46,7 @@ export const LoginPage = () => {
 		}
 
 		let active = true;
-		api["/api/dashboard/auth/external"]
+		api["/api/internal/auth/providers"]
 			.get()
 			.json()
 			.then((metadata) => {
@@ -67,7 +69,7 @@ export const LoginPage = () => {
 		};
 
 		try {
-			await api["/api/dashboard/auth/login"].post({ json: { username, password } });
+			await api["/api/internal/auth/login"].post({ json: { username, password } });
 			queryClient.clear();
 			window.location.href = getReturnTo();
 		} catch {
@@ -83,7 +85,7 @@ export const LoginPage = () => {
 				<div>
 					<a
 						className={`button-secondary ${styles.externalAuth}`}
-						href={appPath(`/api/dashboard/auth/external/start?${new URLSearchParams({ returnTo: getReturnTo() })}`)}
+						href={appPath(`/auth/oidc/start?${new URLSearchParams({ return_to: getReturnTo() })}`)}
 					>
 						<span className={styles.providerIcon}>
 							<ProviderLogo provider={externalAuth.provider} />

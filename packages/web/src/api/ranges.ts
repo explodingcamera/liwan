@@ -37,15 +37,16 @@ const isFullWeek = (start: Date, end: Date) =>
 	isEqual(startOfWeek(start, WEEK_STARTS_ON), start) && isEqual(endOfWeek(start, WEEK_STARTS_ON), end);
 
 export class DateRange {
-	#value: RangeName | DateRangeValue;
+	#value: RangeName | "allTime" | DateRangeValue;
 	variant?: RangeName | "allTime";
 
-	constructor(value: RangeName | DateRangeValue) {
+	constructor(value: RangeName | "allTime" | DateRangeValue) {
 		this.#value = value;
 		if (typeof value === "string") this.variant = value;
 	}
 
 	get value(): DateRangeValue {
+		if (this.#value === "allTime") return ranges.today().range;
 		if (typeof this.#value === "string") {
 			return ranges[this.#value]().range;
 		}
@@ -57,7 +58,7 @@ export class DateRange {
 	}
 
 	format(): string {
-		if (this.variant === "allTime") return "All Time";
+		if (this.#value === "allTime" || this.variant === "allTime") return "All Time";
 		if (typeof this.#value === "string") return wellKnownRanges[this.#value];
 		const { start, end } = this.#value;
 		if (isFullWeek(start, end)) {
@@ -69,6 +70,7 @@ export class DateRange {
 	}
 
 	cacheKey(): string {
+		if (this.#value === "allTime") return "allTime";
 		const { start, end } = this.value;
 		return `${this.serialize()}:${Number(start)}:${Number(end)}`;
 	}
@@ -80,7 +82,7 @@ export class DateRange {
 
 	static deserialize(range: string): DateRange {
 		if (!range.includes(":")) {
-			if (!isRangeName(range)) throw new Error("Invalid date range preset");
+			if (range !== "allTime" && !isRangeName(range)) throw new Error("Invalid date range preset");
 			return new DateRange(range);
 		}
 		const [start, end, variant] = range.split(":");
@@ -90,7 +92,8 @@ export class DateRange {
 			throw new Error("Invalid date range");
 		}
 		const dr = new DateRange({ start: from, end: through });
-		if (variant === "allTime" || (variant && isRangeName(variant))) {
+		if (variant === "allTime") return new DateRange("allTime");
+		if (variant && isRangeName(variant)) {
 			dr.variant = variant;
 		}
 		return dr;
@@ -221,6 +224,7 @@ export class DateRange {
 	}
 
 	next() {
+		if (this.variant === "allTime") return this;
 		if (isAfter(this.value.end, new Date())) return this;
 		if (this.#value === "yesterday") return new DateRange("today");
 		if (this.#isDayBeforeYesterday()) return new DateRange("yesterday");

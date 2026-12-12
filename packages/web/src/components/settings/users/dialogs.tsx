@@ -15,7 +15,7 @@ export const CreateUser = () => {
 	const closeRef = useRef<HTMLButtonElement>(null);
 
 	const { mutate, isPending } = useMutation({
-		mutationFn: api["/api/dashboard/user"].post,
+		mutationFn: api["/api/internal/users"].post,
 		onSuccess: () => {
 			closeRef?.current?.click();
 			createToast("User created", "success");

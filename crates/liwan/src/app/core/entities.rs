@@ -54,20 +54,19 @@ impl LiwanEntities {
         Ok(())
     }
 
-    /// Update an entity
-    pub fn update(&self, entity: &models::Entity) -> Result<models::Entity> {
-        let conn = self.pool.get()?;
-        let mut stmt = conn.prepare_cached("update entities set display_name = :display_name where id = :id")?;
-        stmt.execute(rusqlite::named_params! { ":display_name": entity.display_name, ":id": entity.id })?;
-        Ok(entity.clone())
-    }
-
-    /// Update an entity's project memberships
-    pub fn update_projects(&self, entity_id: &str, project_ids: &[String]) -> Result<()> {
+    /// Apply entity metadata and membership changes in one transaction.
+    pub fn patch(&self, entity_id: &str, display_name: Option<&str>, project_ids: Option<&[String]>) -> Result<bool> {
         let mut conn = self.pool.get()?;
         let tx = conn.transaction()?;
-        tx.execute("delete from project_entities where entity_id = ?", rusqlite::params![entity_id])?;
+        if tx.execute(
+            "update entities set display_name = coalesce(?1, display_name) where id = ?2",
+            rusqlite::params![display_name, entity_id],
+        )? == 0
         {
+            return Ok(false);
+        }
+        if let Some(project_ids) = project_ids {
+            tx.execute("delete from project_entities where entity_id = ?", rusqlite::params![entity_id])?;
             let mut exists = tx.prepare_cached("select 1 from projects where id = ? limit 1")?;
             for project_id in project_ids {
                 if !exists.exists([project_id])? {
@@ -80,7 +79,7 @@ impl LiwanEntities {
             }
         }
         tx.commit()?;
-        Ok(())
+        Ok(true)
     }
 
     /// Delete an entity without removing associated events

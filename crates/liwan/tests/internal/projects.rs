@@ -1,6 +1,6 @@
-use http::StatusCode;
-mod common;
+use crate::common;
 use anyhow::Result;
+use http::StatusCode;
 use jiff::{SignedDuration, Timestamp};
 use liwan::app::models::{DisplayOverride, ProjectVisibility};
 use serde_json::json;
@@ -31,7 +31,7 @@ async fn live_visitors_use_their_latest_pageview() -> Result<()> {
             duckdb::params![entity, visitor, event, date.to_string(), path],
         )?;
     }
-    let path = "/api/dashboard/project/public-project/current-visitors";
+    let path = "/api/internal/projects/public-project/current-visitors";
     let response = client.get(path).await;
     response.assert_status_success();
     response.assert_header("cache-control", "private, no-store");
@@ -55,7 +55,7 @@ async fn live_visitors_use_their_latest_pageview() -> Result<()> {
     response.assert_status_success();
     response.assert_json(&json!({ "count": 3 }));
 
-    client.get("/api/dashboard/project/private-project/current-visitors").await.assert_status(StatusCode::NOT_FOUND);
+    client.get("/api/internal/projects/private-project/current-visitors").await.assert_status(StatusCode::NOT_FOUND);
     Ok(())
 }
 
@@ -88,7 +88,7 @@ async fn graph_preserves_partial_buckets() -> Result<()> {
     ] {
         let response = client
             .post(
-                "/api/dashboard/project/public-project/graph",
+                "/api/internal/projects/public-project/reports/timeseries",
                 json!({
                     "ranges": [
                         { "start": "2026-01-01T10:10:00Z", "end": "2026-01-01T11:40:00Z" },
@@ -141,10 +141,10 @@ async fn reports_follow_range_order() -> Result<()> {
         { "start": "2026-01-03T00:00:00Z", "end": "2026-01-04T00:00:00Z" },
         { "start": "2026-01-01T12:00:00Z", "end": "2026-01-02T13:00:00Z" },
     ]);
-    for endpoint in ["stats", "graph", "dimension", "custom-events"] {
+    for endpoint in ["stats", "timeseries", "breakdowns", "custom-events"] {
         let response = client
             .post(
-                &format!("/api/dashboard/project/public-project/{endpoint}"),
+                &format!("/api/internal/projects/public-project/reports/{endpoint}"),
                 json!({
                     "ranges": ranges,
                     "filters": [{ "dimension": "path", "filterType": "equal", "value": "/included" }],
@@ -159,7 +159,7 @@ async fn reports_follow_range_order() -> Result<()> {
         for (report, expected) in reports.iter().zip([2.0, 1.0, 0.0, 3.0]) {
             let value = match endpoint {
                 "stats" => report["totalViews"].as_f64().unwrap(),
-                "graph" | "dimension" => {
+                "timeseries" | "breakdowns" => {
                     report.as_array().unwrap().iter().filter_map(|row| row["value"].as_f64()).sum()
                 }
                 _ => report["rows"].as_array().unwrap().iter().filter_map(|row| row["completions"].as_f64()).sum(),
@@ -214,7 +214,7 @@ async fn range_limits_and_samples_are_independent() -> Result<()> {
     ] {
         let response = client
             .post(
-                "/api/dashboard/project/public-project/dimension",
+                "/api/internal/projects/public-project/reports/breakdowns",
                 json!({ "ranges": ranges, "filters": [], "dimension": "path", "metric": metric }),
             )
             .await;
@@ -235,8 +235,9 @@ async fn range_limits_and_samples_are_independent() -> Result<()> {
             .collect::<Vec<_>>();
         assert_eq!(json!(rows), expected, "{metric}");
     }
-    let response =
-        client.post("/api/dashboard/project/public-project/stats", json!({ "ranges": ranges, "filters": [] })).await;
+    let response = client
+        .post("/api/internal/projects/public-project/reports/stats", json!({ "ranges": ranges, "filters": [] }))
+        .await;
     response.assert_status_success();
     let body: serde_json::Value = response.json();
     assert_eq!(body["reports"][0]["bounceRate"], 1.0);
@@ -245,7 +246,7 @@ async fn range_limits_and_samples_are_independent() -> Result<()> {
     assert!(body["reports"][2]["avgTimeOnSite"].is_null());
 
     let response = client
-        .post("/api/dashboard/project/public-project/custom-events", json!({ "ranges": ranges, "filters": [] }))
+        .post("/api/internal/projects/public-project/reports/custom-events", json!({ "ranges": ranges, "filters": [] }))
         .await;
     response.assert_status_success();
     let body: serde_json::Value = response.json();
@@ -270,7 +271,7 @@ async fn report_ranges_are_validated() -> Result<()> {
     let client = common::TestClient::new(app.clone(), queues);
     app.seed_database(0)?;
     let valid = json!({ "start": "2026-01-01T00:00:00Z", "end": "2026-01-02T00:00:00Z" });
-    for endpoint in ["stats", "graph", "dimension", "custom-events"] {
+    for endpoint in ["stats", "timeseries", "breakdowns", "custom-events"] {
         for ranges in [
             json!([]),
             json!(vec![valid.clone(); 5]),
@@ -278,7 +279,7 @@ async fn report_ranges_are_validated() -> Result<()> {
             json!([valid, { "start": "2000-01-01T00:00:00Z", "end": "2026-01-01T00:00:00Z" }]),
         ] {
             client.post(
-                &format!("/api/dashboard/project/public-project/{endpoint}"),
+                &format!("/api/internal/projects/public-project/reports/{endpoint}"),
                 json!({ "ranges": ranges, "filters": [], "metric": "views", "dimension": "path", "interval": "day" }),
             ).await.assert_status(StatusCode::BAD_REQUEST);
         }
@@ -286,7 +287,7 @@ async fn report_ranges_are_validated() -> Result<()> {
     // Every range is subject to the graph's datapoint limit.
     client
         .post(
-            "/api/dashboard/project/public-project/graph",
+            "/api/internal/projects/public-project/reports/timeseries",
             json!({
                 "ranges": [valid, { "start": "2025-01-01T00:00:00Z", "end": "2026-01-01T00:00:00Z" }],
                 "filters": [], "metric": "views", "interval": "hour",
@@ -317,7 +318,7 @@ async fn report_date_overflow_is_rejected() -> Result<()> {
     for interval in ["hour", "day"] {
         client
             .post(
-                "/api/dashboard/project/public/graph",
+                "/api/internal/projects/public/reports/timeseries",
                 json!({
                     "ranges": [{ "start": start, "end": end }],
                     "filters": [], "metric": "views", "interval": interval, "timezone": "UTC",
@@ -338,10 +339,10 @@ async fn test_dashboard() -> Result<()> {
     app.seed_database(100)?;
 
     let project_id = "public-project";
-    let api_prefix = format!("/api/dashboard/project/{project_id}");
+    let api_prefix = format!("/api/internal/projects/{project_id}/reports");
     let stats_path = format!("{api_prefix}/stats");
-    let graph_path = format!("{api_prefix}/graph");
-    let dimension_path = format!("{api_prefix}/dimension");
+    let graph_path = format!("{api_prefix}/timeseries");
+    let dimension_path = format!("{api_prefix}/breakdowns");
 
     let start_date = (Timestamp::now() - SignedDuration::from_hours(8760)).to_string();
     let end_date = Timestamp::now().to_string();

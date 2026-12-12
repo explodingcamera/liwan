@@ -1,26 +1,22 @@
+mod auth;
 pub mod routes;
-pub mod session;
 pub mod webext;
 
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::ops::Deref;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use axum::extract::{ConnectInfo, Request, State};
 use axum::middleware::Next;
-use axum::response::{IntoResponse, Response};
-use rust_embed::RustEmbed;
+use axum::response::Response;
 
 use aide::{axum::ApiRouter, openapi};
-use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
-use tokio::sync::{Semaphore, mpsc::Sender};
+use http::{HeaderName, HeaderValue, StatusCode, header};
+use tokio::sync::mpsc::Sender;
 use tower_http::{
-    compression::CompressionLayer,
-    cors::{Any, CorsLayer},
-    set_header::SetResponseHeaderLayer,
-    timeout::RequestBodyDeadlineLayer,
+    compression::CompressionLayer, set_header::SetResponseHeaderLayer, timeout::RequestBodyDeadlineLayer,
     trace::TraceLayer,
 };
 
@@ -29,24 +25,17 @@ use crate::app::{
     models::{Event, EventExit},
 };
 use crate::utils::ip_headers::should_trust_proxy_headers;
-use crate::web::webext::serve;
+use routes::frontend::serve;
 
-pub use session::MaybeSessionId;
-
-#[derive(RustEmbed, Clone)]
-#[folder = "../../packages/web/dist"]
-pub struct Files;
-
-const SCRIPT: &str = include_str!("../../../../packages/tracker/lib/script.js");
-static SCRIPT_ETAG: LazyLock<String> = LazyLock::new(|| format!("\"{}\"", blake3::hash(SCRIPT.as_bytes()).to_hex()));
+pub use auth::session::{self, MaybeSessionId};
 
 #[derive(Clone)]
 pub struct RouterState {
     pub app: Arc<Liwan>,
     pub events: Sender<Event>,
     pub exits: Sender<EventExit>,
-    pub report_permits: Arc<Semaphore>,
     untrusted_proxy_warning: Arc<UntrustedProxyWarning>,
+    settings_update: Arc<tokio::sync::Mutex<()>>,
 }
 
 const PROXY_WARNING_INTERVAL: Duration = Duration::from_secs(60 * 60);
@@ -84,6 +73,10 @@ struct WrapSchemaRefs;
 
 impl schemars::transform::Transform for WrapSchemaRefs {
     fn transform(&mut self, schema: &mut schemars::Schema) {
+        // An omitted nullable PATCH field is not the same as a null value.
+        if schema.get("default").is_some_and(serde_json::Value::is_null) {
+            schema.remove("default");
+        }
         let already_wrapped = schema.as_object().is_some_and(|object| {
             object.len() == 1
                 && object.get("anyOf").and_then(serde_json::Value::as_array).is_some_and(|any_of| {
@@ -112,17 +105,6 @@ impl Deref for RouterState {
     }
 }
 
-async fn script(headers: HeaderMap) -> Response {
-    let cache_headers = [
-        (header::CACHE_CONTROL, "public, max-age=3600, stale-while-revalidate=86400"),
-        (header::ETAG, SCRIPT_ETAG.as_str()),
-    ];
-    if headers.get(header::IF_NONE_MATCH).is_some_and(|etag| etag == SCRIPT_ETAG.as_str()) {
-        return (StatusCode::NOT_MODIFIED, cache_headers).into_response();
-    }
-    (cache_headers, [(header::CONTENT_TYPE, "text/javascript")], SCRIPT).into_response()
-}
-
 async fn warn_untrusted_proxy_headers(State(state): State<RouterState>, request: Request, next: Next) -> Response {
     let peer_ip = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|ConnectInfo(addr)| addr.ip());
     let is_private = peer_ip.is_some_and(|ip| {
@@ -149,21 +131,43 @@ async fn warn_untrusted_proxy_headers(State(state): State<RouterState>, request:
     next.run(request).await
 }
 
-pub fn router(app: Arc<Liwan>, queues: EventQueues) -> Result<(axum::Router<()>, openapi::OpenApi)> {
+/// OpenAPI definitions for external clients and the bundled frontend.
+pub struct ApiSpecs {
+    /// Stable, versioned HTTP endpoints.
+    pub public: openapi::OpenApi,
+    /// Endpoints used by the bundled frontend.
+    pub frontend: openapi::OpenApi,
+}
+
+fn configure_schema_generator() {
     aide::generate::in_context(|ctx| {
         ctx.schema = ctx.schema.settings().clone().with_transform(WrapSchemaRefs).into_generator();
     });
+}
 
-    let mut api = openapi::OpenApi {
-        info: openapi::Info { title: "Liwan API".to_string(), ..Default::default() },
+pub fn router(app: Arc<Liwan>, queues: EventQueues) -> Result<(axum::Router<()>, ApiSpecs)> {
+    configure_schema_generator();
+    let mut public = openapi::OpenApi {
+        info: openapi::Info { title: "Liwan API".into(), version: "1.0.0".into(), ..Default::default() },
         ..openapi::OpenApi::default()
     };
-
-    let script_cors = CorsLayer::new()
-        .allow_methods([Method::GET])
-        .allow_origin(Any)
-        .allow_credentials(false)
-        .allow_headers([http::header::CONTENT_TYPE, http::header::ACCEPT]);
+    if !app.config.base_path().is_empty() {
+        public.servers.push(openapi::Server { url: app.config.base_path().to_owned(), ..Default::default() });
+    }
+    let bearer_scheme = serde_json::from_value(serde_json::json!({
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "liw_<secret>",
+        "description": "API key with events:batch access to the requested entity"
+    }))?;
+    aide::generate::infer_responses(false);
+    let public_router = ApiRouter::new()
+        .nest("/api/v1", routes::v1::router())
+        .finish_api_with(&mut public, |api| api.security_scheme("apiKey", bearer_scheme));
+    let mut frontend = public.clone();
+    frontend.info.title = "Liwan frontend API".into();
+    configure_schema_generator();
+    aide::generate::infer_responses(true);
 
     let set_headers = tower::ServiceBuilder::new()
         .layer(SetResponseHeaderLayer::if_not_present(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY")))
@@ -190,27 +194,21 @@ pub fn router(app: Arc<Liwan>, queues: EventQueues) -> Result<(axum::Router<()>,
             HeaderValue::from_static("same-origin"),
         ));
 
-    let dashboard = ApiRouter::new()
-        .merge(routes::admin::router())
-        .merge(routes::auth::router(&app.config))
-        .merge(routes::external_auth::router(&app.config))
-        .merge(routes::dashboard::router())
-        .layer(SetResponseHeaderLayer::if_not_present(header::CACHE_CONTROL, HeaderValue::from_static("private")));
     let state = RouterState {
         app: app.clone(),
         events: queues.events,
         exits: queues.exits,
-        report_permits: Arc::new(Semaphore::new(app.config.limits.report_max_concurrency)),
         untrusted_proxy_warning: Arc::new(UntrustedProxyWarning::default()),
+        settings_update: Arc::new(tokio::sync::Mutex::new(())),
     };
     let router = ApiRouter::new()
         .nest("/api/event", routes::event::router(&app.config))
-        .nest("/api/v1", routes::v1::router())
-        .nest("/api/dashboard", dashboard)
-        .route("/script.js", axum::routing::get(script).layer(script_cors))
-        .fallback(axum::routing::get(serve))
-        .with_state(state.clone())
-        .finish_api(&mut api);
+        .nest("/api/internal", routes::internal::router(state.clone()))
+        .merge(routes::external_auth::router(&app.config))
+        .merge(routes::frontend::router())
+        .finish_api(&mut frontend)
+        .merge(public_router)
+        .with_state(state.clone());
 
     let base_path = app.config.base_path();
     let router = if base_path.is_empty() {
@@ -229,56 +227,37 @@ pub fn router(app: Arc<Liwan>, queues: EventQueues) -> Result<(axum::Router<()>,
             }
         });
         axum::Router::new().nest(base_path, router).route(base_path, redirect).route(&slash_path, root)
-    }
-    .layer(RequestBodyDeadlineLayer::new(Duration::from_secs(30)))
-    .layer(CompressionLayer::new())
-    .layer(set_headers)
-    .layer(TraceLayer::new_for_http())
-    .layer(axum::middleware::from_fn_with_state(state.clone(), warn_untrusted_proxy_headers));
+    };
+    let router = router
+        .layer(RequestBodyDeadlineLayer::new(Duration::from_secs(30)))
+        .layer(axum::middleware::from_fn_with_state(state.clone(), webext::normalize_api_errors))
+        .layer(CompressionLayer::new())
+        .layer(set_headers)
+        .layer(TraceLayer::new_for_http().make_span_with(|request: &Request| {
+            tracing::debug_span!(
+                "request",
+                method = %request.method(),
+                path = %request.uri().path(),
+                version = ?request.version(),
+            )
+        }))
+        .layer(axum::middleware::from_fn_with_state(state.clone(), warn_untrusted_proxy_headers));
 
-    let bearer_scheme = serde_json::from_value(serde_json::json!({
-        "type": "http",
-        "scheme": "bearer",
-        "bearerFormat": "liw_<secret>",
-        "description": "API key with events:batch access to the requested entity"
-    }))?;
-    api.components
-        .get_or_insert_default()
-        .security_schemes
-        .insert("apiKey".to_string(), openapi::ReferenceOr::Item(bearer_scheme));
-    if let Some(operation) = api
-        .paths
-        .as_mut()
-        .and_then(|paths| paths.paths.get_mut("/api/v1/events"))
-        .and_then(openapi::ReferenceOr::as_item_mut)
-        .and_then(|path| path.post.as_mut())
-    {
-        let mut requirement = openapi::SecurityRequirement::default();
-        requirement.insert("apiKey".to_string(), Vec::new());
-        operation.security.push(requirement);
-    }
-
-    Ok((router, api))
+    Ok((router, ApiSpecs { public, frontend }))
 }
 
 #[cfg(debug_assertions)]
-pub fn save_spec(spec: openapi::OpenApi) -> Result<()> {
+pub fn save_spec(specs: ApiSpecs) -> Result<()> {
     use std::path::Path;
 
-    let path = Path::new("./packages/web/src/api/dashboard.ts");
-    if path.exists() {
-        let spec = serde_json::to_string(&spec)?;
-
-        // check if the spec has changed
-        let old_spec = std::fs::read_to_string(path)?;
-        if old_spec == format!("export default {spec} as const;\n") {
-            return Ok(());
+    let frontend = Path::new("packages/web/src/api/dashboard.ts");
+    if frontend.exists() {
+        let schema = format!("export default {} as const;\n", serde_json::to_string(&specs.frontend)?);
+        if std::fs::read_to_string(frontend).ok().as_deref() != Some(&schema) {
+            tracing::info!(path = %frontend.display(), "Updating OpenAPI spec");
+            std::fs::write(frontend, schema)?;
         }
-
-        tracing::info!("API has changed, updating the openapi spec...");
-        std::fs::write(path, format!("export default {spec} as const;\n"))?;
     }
-
     Ok(())
 }
 

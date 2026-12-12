@@ -32,7 +32,6 @@ import {
 	SettingsPanel,
 	SettingsTabs,
 } from "../form";
-import type { Tag } from "../tags";
 import { Tags } from "../tags";
 
 export { CreateEntity } from "./dialogs";
@@ -118,27 +117,30 @@ const EntitySettingsContent = ({ entityId }: { entityId: string }) => {
 		queryKey: collectionQueryKey,
 		enabled: !!entity,
 		queryFn: async () =>
-			(await api["/api/dashboard/entity/{entity_id}/settings"].get({ params: { entity_id: entityId } }).json())
+			(await api["/api/internal/entities/{entity_id}/settings"].get({ params: { entity_id: entityId } }).json())
 				.settings,
 	});
 	const updateEntity = useMutation({
 		scope: { id: `entity:${entityId}` },
-		mutationFn: api["/api/dashboard/entity/{entity_id}"].put,
+		mutationFn: api["/api/internal/entities/{entity_id}"].patch,
 		onSuccess: () => createToast("Entity updated", "success"),
 		onError: () => createToast("Failed to update entity", "error"),
 		onSettled: invalidateEntities,
 	});
 	const updateCollection = useMutation({
 		scope: { id: `entity-collection:${entityId}` },
-		mutationFn: ({ settings }: { settings: EntityCollectionSettings; section: EntitySettingsSection }) =>
-			api["/api/dashboard/entity/{entity_id}/settings"].put({ params: { entity_id: entityId }, json: settings }),
+		mutationFn: ({ patch }: { patch: Partial<EntityCollectionSettings>; section: EntitySettingsSection }) =>
+			api["/api/internal/entities/{entity_id}/settings"].patch({ params: { entity_id: entityId }, json: patch }),
 		onSuccess: (_, { section }) => createToast(`Entity ${section} updated`, "success"),
 		onError: (_, { section }) => createToast(`Failed to update entity ${section}`, "error"),
 		onSettled: () => queryClient.invalidateQueries({ queryKey: collectionQueryKey }),
 	});
 	const pending = updateEntity.isPending ? updateEntity.variables?.json : undefined;
 	const displayName = pending?.displayName ?? entity?.displayName ?? "";
-	const settings = updateCollection.isPending ? updateCollection.variables?.settings : collectionSettings.data;
+	const settings = collectionSettings.data && {
+		...collectionSettings.data,
+		...(updateCollection.isPending ? updateCollection.variables?.patch : undefined),
+	};
 
 	const projectTags = useMemo(
 		() =>
@@ -153,12 +155,8 @@ const EntitySettingsContent = ({ entityId }: { entityId: string }) => {
 		? pending.projects.map((id) => projectTags.find((tag) => tag.value === id) ?? { value: id, label: id })
 		: (entity?.projects.map((project) => ({ value: project.id, label: project.displayName })) ?? []);
 
-	const saveEntity = (nextDisplayName: string, nextProjects: Tag[]) => {
-		if (!entity) return;
-		updateEntity.mutate({
-			params: { entity_id: entity.id },
-			json: { displayName: nextDisplayName, projects: nextProjects.map((tag) => tag.value) },
-		});
+	const saveEntity = (json: Parameters<typeof updateEntity.mutate>[0]["json"]) => {
+		updateEntity.mutate({ params: { entity_id: entityId }, json });
 	};
 
 	const saveCollectionSettings = (
@@ -166,7 +164,7 @@ const EntitySettingsContent = ({ entityId }: { entityId: string }) => {
 		section: EntitySettingsSection = "collection",
 	) => {
 		if (!settings) return;
-		updateCollection.mutate({ settings: { ...settings, ...patch }, section });
+		updateCollection.mutate({ patch, section });
 	};
 
 	if (isLoadingError) return <SettingsLoadError error={error} resource="entity settings" />;
@@ -193,7 +191,7 @@ const EntitySettingsContent = ({ entityId }: { entityId: string }) => {
 								const name = event.currentTarget.value.trim() || entity.id;
 								setNameDraft(undefined);
 								if (name !== displayName) {
-									saveEntity(name, selectedProjects);
+									saveEntity({ displayName: name });
 								}
 							}}
 							autoComplete="off"
@@ -208,12 +206,11 @@ const EntitySettingsContent = ({ entityId }: { entityId: string }) => {
 						selected={selectedProjects}
 						suggestions={projectTags}
 						onAdd={(tag) => {
-							const next = [...selectedProjects, tag];
-							saveEntity(displayName, next);
+							saveEntity({ projects: [...selectedProjects, tag].map((project) => project.value) });
 						}}
 						onDelete={(i) => {
 							const next = selectedProjects.filter((_, index) => index !== i);
-							saveEntity(displayName, next);
+							saveEntity({ projects: next.map((project) => project.value) });
 						}}
 					/>
 					<div className={styles.dangerZone}>

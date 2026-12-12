@@ -17,11 +17,11 @@ export const CreateProject = () => {
 	const nameInput = useRef<HTMLInputElement>(null);
 	const { role } = useMe();
 	const { mutate, isPending } = useMutation({
-		mutationFn: api["/api/dashboard/project/{project_id}"].post,
+		mutationFn: api["/api/internal/projects"].post,
 		onSuccess: (_res, variables) => {
 			createToast("Project created", "success");
 			invalidateProjects();
-			navigate(appPath(`/settings/projects/${variables.params.project_id}`));
+			navigate(appPath(`/settings/projects/${variables.json.id}`));
 		},
 		onError: (error) => createToast(error.message, "error"),
 	});
@@ -36,8 +36,8 @@ export const CreateProject = () => {
 		};
 
 		mutate({
-			params: { project_id: id },
 			json: {
+				id,
 				displayName: displayName.trim() || id,
 				visibility,
 				entities: [],

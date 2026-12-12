@@ -78,17 +78,20 @@ impl LiwanEvents {
         }
     }
 
-    /// Return whether any of the entities has recorded custom events or custom properties.
-    ///
-    /// Each entity is queried once and then kept up to date by [`LiwanEvents::append`].
-    pub fn custom_data(&self, entities: &[String]) -> Result<CustomData> {
+    /// Check for custom events and properties. On a cache miss, reuse the supplied connection or borrow one from the pool.
+    pub fn custom_data(&self, entities: &[String], connection: Option<&Connection>) -> Result<CustomData> {
         let mut result = CustomData::default();
+        let mut pooled = None;
         for entity in entities {
             let cached = self.custom_data.lock().expect("custom data lock").get(entity).copied();
             let data = match cached {
                 Some(data) => data,
                 None => {
-                    let data = self.duckdb.get()?.query_row(
+                    let conn = match connection.or(pooled.as_deref()) {
+                        Some(conn) => conn,
+                        None => pooled.insert(self.duckdb.get()?),
+                    };
+                    let data = conn.query_row(
                         "select
                             exists(select 1 from events where entity_id = $1 and event <> 'pageview'),
                             exists(select 1 from events where entity_id = $1 and properties is not null)",
@@ -433,7 +436,7 @@ mod tests {
         let conn = app.events_conn().unwrap();
         conn.execute_batch("create unique index unique_visitor on events(visitor_group_id)").unwrap();
         let entities = ["entity-1".into()];
-        assert!(!app.events.custom_data(&entities).unwrap().events);
+        assert!(!app.events.custom_data(&entities, None).unwrap().events);
         let mut first = event(Timestamp::now());
         first.event = "signup".into();
         let second = first.clone();
@@ -441,7 +444,7 @@ mod tests {
         assert!(app.events.append([first, second].into_iter()).is_err());
 
         assert_eq!(conn.query_row("select count(*) from events", [], |row| row.get::<_, u64>(0)).unwrap(), 0);
-        assert!(!app.events.custom_data(&entities).unwrap().events);
+        assert!(!app.events.custom_data(&entities, None).unwrap().events);
     }
 
     #[test]

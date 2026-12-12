@@ -15,17 +15,22 @@ use crate::utils::r2d2_sqlite::SqliteConnectionManager;
 use anyhow::{Context, Result};
 use core::{
     LiwanApiKeys, LiwanEntities, LiwanEvents, LiwanOnboarding, LiwanProjectSettings, LiwanProjects, LiwanSessions,
-    LiwanSettings, LiwanTeams, LiwanUsers,
+    LiwanSettings, LiwanTeams,
 };
 use duckdb::DuckdbConnectionManager;
 
 pub type DuckDBConn = r2d2::PooledConnection<DuckdbConnectionManager>;
 pub type DuckDBPool = r2d2::Pool<DuckdbConnectionManager>;
 pub type SqlitePool = r2d2::Pool<SqliteConnectionManager>;
+pub(crate) use core::LiwanUsers;
 pub use core::{ApiKeyAccess, PruneStats};
+
+/// Keep the registered callback path so existing identity providers continue to work.
+pub(crate) const OIDC_CALLBACK: &str = "/api/dashboard/auth/external/callback";
 
 pub struct Liwan {
     pub(crate) events_pool: DuckDBPool,
+    pub(crate) report_permits: Arc<tokio::sync::Semaphore>,
 
     pub events: LiwanEvents,
     pub api_keys: LiwanApiKeys,
@@ -86,10 +91,7 @@ impl Liwan {
             api_keys: LiwanApiKeys::new(conn_app.clone()),
             onboarding: LiwanOnboarding::try_new(&conn_app)?,
             sessions: LiwanSessions::new(conn_app.clone()),
-            external_auth: LiwanExternalAuth::try_new(
-                conn_app.clone(),
-                config.public_url("/api/dashboard/auth/external/callback")?,
-            )?,
+            external_auth: LiwanExternalAuth::try_new(conn_app.clone(), config.public_url(OIDC_CALLBACK)?)?,
             entities: LiwanEntities::new(conn_app.clone()),
             projects: LiwanProjects::new(conn_app.clone()),
             teams: LiwanTeams::new(conn_app.clone()),
@@ -98,6 +100,7 @@ impl Liwan {
             users: LiwanUsers::new(conn_app),
 
             events_pool: conn_events,
+            report_permits: Arc::new(tokio::sync::Semaphore::new(config.limits.report_max_concurrency)),
             config,
         }
         .into())

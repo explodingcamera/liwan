@@ -32,10 +32,12 @@ export const CollectionSettingsPage = () => {
 	if (isPending) return <LoadingSpinner />;
 	if (isLoadingError) return <SettingsLoadError error={error} resource="collection settings" />;
 
-	const saveSettings = (next: CollectionSettings) => {
-		queryClient.setQueryData(collectionQuery.queryKey, next);
-		api["/api/dashboard/settings"]
-			.put({ json: next })
+	const saveSettings = (patch: Partial<CollectionSettings>) => {
+		queryClient.setQueryData<CollectionSettings>(collectionQuery.queryKey, (current) =>
+			current ? { ...current, ...patch } : current,
+		);
+		api["/api/internal/settings"]
+			.patch({ json: patch })
 			.then(() => createToast("Collection settings updated", "success"))
 			.catch(() => {
 				queryClient.invalidateQueries({ queryKey: collectionQuery.queryKey });
@@ -44,7 +46,7 @@ export const CollectionSettingsPage = () => {
 	};
 
 	const prune = (dryRun: boolean) => {
-		api["/api/dashboard/settings/prune"]
+		api["/api/internal/settings/prune"]
 			.post({ json: { dryRun } })
 			.json()
 			.then((result) => {
@@ -80,7 +82,7 @@ export const CollectionSettingsPage = () => {
 									value={settings.visitorGroupMode}
 									onChange={(value) => {
 										if (!value) return;
-										saveSettings({ ...settings, visitorGroupMode: value });
+										saveSettings({ visitorGroupMode: value });
 									}}
 								/>
 							</SettingsField>
@@ -98,7 +100,7 @@ export const CollectionSettingsPage = () => {
 									value={settings.trackGeo}
 									onChange={(value) => {
 										if (!value) return;
-										saveSettings({ ...settings, trackGeo: value });
+										saveSettings({ trackGeo: value });
 									}}
 								/>
 							</SettingsField>
@@ -112,7 +114,7 @@ export const CollectionSettingsPage = () => {
 								}
 								checked={settings.trackSessions}
 								onCheckedChange={(checked) => {
-									saveSettings({ ...settings, trackSessions: checked });
+									saveSettings({ trackSessions: checked });
 								}}
 							/>
 							<SettingsSwitch
@@ -125,14 +127,14 @@ export const CollectionSettingsPage = () => {
 								}
 								checked={settings.trackUtmParams}
 								onCheckedChange={(checked) => {
-									saveSettings({ ...settings, trackUtmParams: checked });
+									saveSettings({ trackUtmParams: checked });
 								}}
 							/>
 						</SettingsPanel>
 						<SettingsPanel value="filters">
 							<FiltersEditor
 								rules={settings.ingestDropRules}
-								setRules={(ingestDropRules) => saveSettings({ ...settings, ingestDropRules })}
+								setRules={(ingestDropRules) => saveSettings({ ingestDropRules })}
 							/>
 						</SettingsPanel>
 						<SettingsPanel value="retention">
@@ -148,7 +150,7 @@ export const CollectionSettingsPage = () => {
 							>
 								<RetentionSelect
 									value={settings.dataRetention}
-									onChange={(dataRetention) => saveSettings({ ...settings, dataRetention })}
+									onChange={(dataRetention) => saveSettings({ dataRetention })}
 								/>
 							</SettingsField>
 							<div className={settingsStyles.dangerZone}>

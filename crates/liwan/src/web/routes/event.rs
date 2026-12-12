@@ -171,10 +171,11 @@ async fn event_handler(
 }
 
 pub(super) async fn enqueue_events(state: &RouterState, events: impl ExactSizeIterator<Item = Event>) -> ApiResult<()> {
-    let unavailable = || crate::web::webext::ApiError {
-        message: "Event ingestion is unavailable".to_string(),
-        status: StatusCode::SERVICE_UNAVAILABLE,
-        retry_after: Some(1),
+    let unavailable = || {
+        let mut error =
+            crate::web::webext::ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "Event ingestion is unavailable");
+        error.retry_after = Some(1);
+        error
     };
     let permits = tokio::time::timeout(QUEUE_TIMEOUT, state.events.reserve_many(events.len()))
         .await

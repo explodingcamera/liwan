@@ -186,7 +186,7 @@ export const ApiKeys = () => {
 	const [plaintext, setPlaintext] = useState<string>();
 
 	const { mutate: createKey, isPending: creating } = useMutation({
-		mutationFn: api["/api/dashboard/api-keys"].post,
+		mutationFn: api["/api/internal/api-keys"].post,
 		onSuccess: async (result) => {
 			const response = await result.json();
 			if (typeof response === "string") throw new Error(response);
@@ -329,9 +329,16 @@ const ApiKeyEditor = ({ initialKey }: { initialKey: ApiKey }) => {
 	const [deleteOpen, setDeleteOpen] = useState(false);
 
 	const { mutate: updateKey, isPending: saving } = useMutation({
-		mutationFn: api["/api/dashboard/api-keys/{key_id}"].put,
+		mutationFn: api["/api/internal/api-keys/{key_id}"].patch,
 		onSuccess: (_, request) => {
-			setKey((key) => ({ ...key, ...request.json }));
+			const { displayName, entities, projects, permissions } = request.json;
+			setKey((key) => ({
+				...key,
+				displayName: displayName ?? key.displayName,
+				entities: entities ?? key.entities,
+				projects: projects ?? key.projects,
+				permissions: permissions ?? key.permissions,
+			}));
 			createToast("API key updated", "success");
 			return invalidateApiKeys();
 		},
@@ -341,7 +348,7 @@ const ApiKeyEditor = ({ initialKey }: { initialKey: ApiKey }) => {
 		},
 	});
 	const { mutate: deleteKey } = useMutation({
-		mutationFn: api["/api/dashboard/api-keys/{key_id}"].delete,
+		mutationFn: api["/api/internal/api-keys/{key_id}"].delete,
 		onSuccess: () => {
 			createToast("API key deleted", "success");
 			window.location.href = appPath("/settings/api-keys");
@@ -349,7 +356,7 @@ const ApiKeyEditor = ({ initialKey }: { initialKey: ApiKey }) => {
 		onError: () => createToast("Failed to delete API key", "error"),
 	});
 	const { mutate: regenerateKey, isPending: regenerating } = useMutation({
-		mutationFn: api["/api/dashboard/api-keys/{key_id}/regenerate"].post,
+		mutationFn: api["/api/internal/api-keys/{key_id}/regenerate"].post,
 		onSuccess: async (result) => {
 			const response = await result.json();
 			if (typeof response === "string") throw new Error(response);
@@ -363,17 +370,9 @@ const ApiKeyEditor = ({ initialKey }: { initialKey: ApiKey }) => {
 
 	const expiresAt = key.expiresAt ? new Date(key.expiresAt) : null;
 
-	const save = (next: ApiKey) => {
+	const save = (json: Parameters<typeof updateKey>[0]["json"]) => {
 		if (saving) return;
-		updateKey({
-			params: { key_id: next.id },
-			json: {
-				displayName: next.displayName,
-				entities: next.entities,
-				projects: next.projects,
-				permissions: next.permissions,
-			},
-		});
+		updateKey({ params: { key_id: key.id }, json });
 	};
 
 	const regenerate = (event: SubmitEvent<HTMLFormElement>) => {
@@ -395,7 +394,7 @@ const ApiKeyEditor = ({ initialKey }: { initialKey: ApiKey }) => {
 							onChange={(event) => setForm({ ...form, displayName: event.currentTarget.value })}
 							onBlur={(event) => {
 								const name = event.currentTarget.value.trim();
-								if (name && name !== key.displayName) save({ ...key, displayName: name });
+								if (name && name !== key.displayName) save({ displayName: name });
 							}}
 						/>
 					</SettingsField>
@@ -405,10 +404,16 @@ const ApiKeyEditor = ({ initialKey }: { initialKey: ApiKey }) => {
 						onChange={(next) => {
 							setForm(next);
 							save({
-								...key,
-								entities: accessValue(next.entityAccess, next.selectedEntities),
-								projects: accessValue(next.projectAccess, next.selectedProjects),
-								permissions: next.selectedPermissions,
+								entities:
+									next.entityAccess !== form.entityAccess || next.selectedEntities !== form.selectedEntities
+										? accessValue(next.entityAccess, next.selectedEntities)
+										: undefined,
+								projects:
+									next.projectAccess !== form.projectAccess || next.selectedProjects !== form.selectedProjects
+										? accessValue(next.projectAccess, next.selectedProjects)
+										: undefined,
+								permissions:
+									next.selectedPermissions !== form.selectedPermissions ? next.selectedPermissions : undefined,
 							});
 						}}
 					/>

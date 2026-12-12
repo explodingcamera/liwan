@@ -70,7 +70,7 @@ import Layout from "@/layouts/base.astro";
         password: string;
       };
 
-      api["/api/dashboard/auth/setup"]
+      api["/api/internal/auth/setup"]
         .post({ json: { username, password, token } })
         .then((res) => {
           if (!(res as { ok: boolean })?.ok)

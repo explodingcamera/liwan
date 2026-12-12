@@ -160,8 +160,7 @@ test("stats use the preceding span by default but not for all time", () => {
 	const lastYear = { start: new Date(2025, 10, 5, 10).toISOString(), end: new Date(2025, 10, 5, 12).toISOString() };
 	expect(getStatsReportRanges(current, comparison)).toEqual([current.toAPI(), lastYear]);
 
-	current.variant = "allTime";
-	expect(getStatsReportRanges(current)).toEqual([current.toAPI()]);
+	expect(getStatsReportRanges(new DateRange("allTime"))).toEqual([{ start: "first_event", end: "now" }]);
 });
 
 describe("comparison options", () => {

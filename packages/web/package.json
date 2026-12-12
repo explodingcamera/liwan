@@ -25,7 +25,7 @@
 		"d3-transition": "^3.0.2",
 		"d3-zoom": "^3.0.1",
 		"date-fns": "^4.4.0",
-		"lucide-react": "1.89.0",
+		"lucide-react": "1.91.0",
 		"react": "19.3.1",
 		"react-dom": "19.3.1",
 		"topojson-client": "^3.1.0"
@@ -45,7 +45,7 @@
 		"@types/react-dom": "^19.3.0",
 		"@types/topojson-client": "^3.1.5",
 		"@types/topojson-specification": "^1.0.5",
-		"astro": "7.5.0",
+		"astro": "7.5.1",
 		"cookie": "^2.0.2",
 		"fets": "^0.8.14",
 		"oxc-transform-react": "^0.158.0",

@@ -1,13 +1,25 @@
+mod breakdowns;
 mod custom_events;
-mod dimension;
-mod graph;
+mod execution;
+mod project;
 mod shared;
 mod stats;
+mod timeseries;
 
-pub use custom_events::{CustomEventsReport, custom_events_report};
-pub use dimension::dimension_report;
-pub use graph::{build_graph_buckets, overall_report};
-pub use stats::{CurrentVisitorPage, earliest_timestamp, online_users, online_users_by_page, overall_stats};
+pub(crate) use execution::ReportError;
+pub(crate) use project::{
+    BreakdownRequest, BreakdownResponse, CurrentVisitors, CustomEventsRequest, CustomEventsResponse, StatsRequest,
+    StatsResponse, TimeseriesRequest, TimeseriesResponse, breakdown, current_visitors, custom_events, stats,
+    timeseries,
+};
+
+/// DuckDB report queries for callers that already manage their own connection and access checks.
+pub mod queries {
+    pub use super::breakdowns::breakdowns_report;
+    pub use super::custom_events::{CustomEventsReport, custom_events_report};
+    pub use super::stats::{CurrentVisitorPage, earliest_event, online_users, online_users_by_page, overall_stats};
+    pub use super::timeseries::{build_timeseries_buckets, timeseries_report};
+}
 
 use anyhow::{Result, bail};
 use jiff::{SignedDuration, Timestamp};
@@ -19,14 +31,32 @@ use std::fmt::{Debug, Display};
 pub use crate::app::models::FilterType;
 use crate::config::LimitsConfig;
 
-/// Validate resource limits shared by dashboard report requests.
-pub fn validate_request(range: &DateRange, filters: &[DimensionFilter], limits: &LimitsConfig) -> Result<()> {
-    if range.start >= range.end {
-        bail!("Report range must end after it starts");
+/// Validate a report's date ranges and filters.
+fn validate_report_inputs(
+    ranges: &[DateRange],
+    filters: &[DimensionFilter],
+    limits: &LimitsConfig,
+) -> Result<(), ReportError> {
+    validate_ranges(ranges, limits)?;
+    validate_filters(filters, limits).map_err(ReportError::InvalidInput)
+}
+
+fn validate_ranges(ranges: &[DateRange], limits: &LimitsConfig) -> Result<(), ReportError> {
+    if ranges.is_empty() || ranges.len() > 4 {
+        return Err(ReportError::Invalid("Reports require between 1 and 4 ranges"));
     }
-    if range.duration() > SignedDuration::from_secs(limits.report_max_range_days.saturating_mul(86_400)) {
-        bail!("Report range cannot exceed {} days", limits.report_max_range_days);
+    for range in ranges {
+        if range.start >= range.end {
+            return Err(ReportError::Invalid("Report range must end after it starts"));
+        }
+        if range.duration() > SignedDuration::from_secs(limits.report_max_range_days.saturating_mul(86_400)) {
+            return Err(ReportError::RangeTooLong { max_range_days: limits.report_max_range_days });
+        }
     }
+    Ok(())
+}
+
+fn validate_filters(filters: &[DimensionFilter], limits: &LimitsConfig) -> Result<()> {
     if filters.len() > limits.report_max_filters {
         bail!("Reports cannot contain more than {} filters", limits.report_max_filters);
     }
@@ -38,6 +68,13 @@ pub fn validate_request(range: &DateRange, filters: &[DimensionFilter], limits: 
         bail!("Report filter values cannot exceed {} bytes", limits.report_max_filter_value_bytes);
     }
     for filter in filters {
+        match (filter.dimension, filter.filter_type, filter.value.is_some()) {
+            (Dimension::Mobile, FilterType::IsTrue | FilterType::IsFalse, false) => {}
+            (Dimension::Mobile, _, _) => bail!("Mobile filters must use a boolean check without a value"),
+            (_, FilterType::IsNull, false)
+            | (_, FilterType::Equal | FilterType::Contains | FilterType::StartsWith | FilterType::EndsWith, true) => {}
+            _ => bail!("Invalid filter type or value"),
+        }
         match (filter.dimension, filter.key.as_deref()) {
             (Dimension::Property, Some(key)) => validate_property_key(key)?,
             (Dimension::Property, None) => bail!("Property filters require a key"),
@@ -62,10 +99,10 @@ pub fn validate_property_key(key: &str) -> Result<()> {
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Hash, PartialEq, Eq)]
 pub struct DateRange {
-    /// Start of the report range
+    /// Inclusive start in RFC 3339 format, including a UTC offset or `Z`.
     #[schemars(with = "crate::utils::timestamp::TimestampSchema")]
     pub start: Timestamp,
-    /// End of the report range
+    /// Exclusive end in RFC 3339 format, including a UTC offset or `Z`.
     #[schemars(with = "crate::utils::timestamp::TimestampSchema")]
     pub end: Timestamp,
 }
@@ -86,13 +123,13 @@ impl Display for DateRange {
 #[derive(Debug, Serialize, Deserialize, JsonSchema, Clone, Copy, PartialEq, Eq, Hash)]
 #[serde(rename_all = "snake_case")]
 pub enum Metric {
-    /// Total pageviews
+    /// Total events matching the selected event name, which defaults to pageview.
     Views,
-    /// Distinct visitor groups
+    /// Distinct visitor groups. Groups reset daily, so repeat visits across days can count again.
     UniqueVisitors,
-    /// Percentage of sessions with one pageview
+    /// Fraction from 0 to 1 of sessions with one pageview.
     BounceRate,
-    /// Average time between pageviews in a session
+    /// Mean measured pageview duration in seconds.
     AvgTimeOnSite,
 }
 
@@ -117,7 +154,7 @@ impl Metric {
 /// Time bucket size for graph reports
 #[derive(Debug, Serialize, Deserialize, JsonSchema, Clone, Copy, PartialEq, Eq, Hash)]
 #[serde(rename_all = "snake_case")]
-pub enum GraphInterval {
+pub enum TimeseriesInterval {
     /// Hourly buckets
     Hour,
     /// Daily buckets
@@ -228,16 +265,16 @@ impl Dimension {
 /// One point in a graph report
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
-pub struct ReportGraphPoint {
+pub struct TimeseriesPoint {
     /// Start timestamp of the graph bucket
     #[schemars(with = "crate::utils::timestamp::TimestampSchema")]
     pub bin_start: Timestamp,
-    /// Metric value for the graph bucket
+    /// Selected metric: event or visitor-group count, bounce fraction (0–1), or seconds. Empty buckets return 0.
     pub value: f64,
 }
 
 /// Graph report points ordered by bucket start
-pub type ReportGraph = Vec<ReportGraphPoint>;
+pub type Timeseries = Vec<TimeseriesPoint>;
 
 /// Dimension values mapped to their metric value, or `None` for missing data or insufficient samples.
 pub type ReportTable = BTreeMap<String, Option<f64>>;
@@ -246,25 +283,30 @@ pub type ReportTable = BTreeMap<String, Option<f64>>;
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ReportStats {
-    /// Total pageviews
+    /// Count of events matching the selected event name, which defaults to pageview.
     pub total_views: u64,
-    /// Distinct visitor groups
+    /// Distinct visitor groups. Groups reset daily and depend on the site's grouping settings.
     pub unique_visitors: u64,
-    /// Bounce rate, when session metrics are available
+    /// Bounce rate as a fraction from 0 to 1, or null when unavailable.
     pub bounce_rate: Option<f64>,
-    /// Average time on site, when session metrics are available
+    /// Mean measured pageview duration in seconds, or null when unavailable.
     pub avg_time_on_site: Option<f64>,
 }
 
-/// Filter applied to a dashboard report query
+/// Filters are combined with AND. Use the raw breakdown `dimensionValue`, such as `AU` for Australia.
+/// Example: `{"dimension":"property","key":"logged_in","filterType":"equal","value":"true"}`.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Hash, Eq, PartialEq, PartialOrd, Ord)]
 #[serde(rename_all = "camelCase")]
 pub struct DimensionFilter {
     pub(super) dimension: Dimension,
     /// Property key, required for property filters
     pub(super) key: Option<String>,
+    /// String comparisons need `value`. `is_null` checks for missing values or property keys.
+    /// `is_true` and `is_false` apply only to `mobile`. These checks omit `value`.
     pub(super) filter_type: FilterType,
+    /// Negate the match. Missing values still don't match a string comparison. Defaults to false.
     pub(super) inversed: Option<bool>,
+    /// Match case for string comparisons. Defaults to false. `%` and `_` are wildcards either way.
     pub(super) strict: Option<bool>,
     pub(super) value: Option<String>,
 }
@@ -300,8 +342,8 @@ mod tests {
     fn request_limits_accept_large_normal_reports() {
         let limits = LimitsConfig::default();
         assert!(
-            validate_request(
-                &range(limits.report_max_range_days),
+            validate_report_inputs(
+                &[range(limits.report_max_range_days)],
                 &vec![filter(Some("x".into())); limits.report_max_filters],
                 &limits,
             )
@@ -312,15 +354,10 @@ mod tests {
     #[test]
     fn request_limits_reject_excessive_inputs() {
         let limits = LimitsConfig::default();
-        assert!(validate_request(&range(limits.report_max_range_days + 1), &[], &limits).is_err());
-        assert!(validate_request(&range(1), &vec![filter(None); limits.report_max_filters + 1], &limits).is_err());
+        assert!(validate_report_inputs(&[range(limits.report_max_range_days + 1)], &[], &limits).is_err());
+        assert!(validate_filters(&vec![filter(None); limits.report_max_filters + 1], &limits).is_err());
         assert!(
-            validate_request(
-                &range(1),
-                &[filter(Some("x".repeat(limits.report_max_filter_value_bytes + 1)))],
-                &limits,
-            )
-            .is_err()
+            validate_filters(&[filter(Some("x".repeat(limits.report_max_filter_value_bytes + 1)))], &limits).is_err()
         );
     }
 }

@@ -3,13 +3,14 @@ import type { NormalizeOAS, OASModel } from "fets";
 import type dashboardspec from "./api/dashboard";
 
 export type DashboardSpec = NormalizeOAS<typeof dashboardspec>;
+export type ReportRange = OASModel<DashboardSpec, "ReportRange">;
 export type Metric = OASModel<DashboardSpec, "Metric">;
-export type GraphInterval = OASModel<DashboardSpec, "GraphInterval">;
+export type GraphInterval = OASModel<DashboardSpec, "TimeseriesInterval">;
 export type Dimension = OASModel<DashboardSpec, "Dimension">;
 export type DimensionFilter = OASModel<DashboardSpec, "DimensionFilter">;
-export type DimensionTableRow = OASModel<DashboardSpec, "DimensionTableRow">;
+export type DimensionTableRow = OASModel<DashboardSpec, "BreakdownRow">;
 export type FilterType = OASModel<DashboardSpec, "FilterType">;
-export type GraphResponse = OASModel<DashboardSpec, "GraphResponse">;
+export type GraphResponse = OASModel<DashboardSpec, "TimeseriesResponse">;
 export type ProjectResponse = OASModel<DashboardSpec, "ProjectResponse">;
 export type ProjectVisibility = OASModel<DashboardSpec, "ProjectVisibility">;
 export type ApiKey = OASModel<DashboardSpec, "ApiKeyResponse">;

@@ -6,13 +6,7 @@ import license from "rollup-plugin-license";
 
 const dirname = path.dirname(new URL(import.meta.url).pathname);
 
-const proxy = {
-	"/api": {
-		target: "http://localhost:9042",
-		changeOrigin: true,
-		cookieDomainRewrite: "localhost:4321",
-	},
-};
+const backend = "http://localhost:9042";
 
 function setPrerender(): AstroIntegration {
 	let isDev = false;
@@ -59,8 +53,24 @@ export default defineConfig({
 				return { relative: true };
 			},
 		},
-		server: { proxy },
-		preview: { proxy },
+		server: {
+			proxy: {
+				"/api": {
+					target: backend,
+					changeOrigin: true,
+					cookieDomainRewrite: "localhost:4321",
+					configure: (server) => {
+						server.on("proxyReq", (request, incoming) => {
+							const host = incoming.headers.host ?? "";
+							if (/^(localhost|127\.0\.0\.1):\d+$/.test(host) && incoming.headers.origin === `http://${host}`) {
+								request.setHeader("Origin", backend);
+							}
+						});
+					},
+				},
+				"/auth/oidc": { target: backend, changeOrigin: true },
+			},
+		},
 		plugins: [
 			license({
 				thirdParty: {

@@ -16,7 +16,7 @@ export const CreateEntity = () => {
 	const nameInput = useRef<HTMLInputElement>(null);
 	const { role } = useMe();
 	const { mutate, isPending } = useMutation({
-		mutationFn: api["/api/dashboard/entity"].post,
+		mutationFn: api["/api/internal/entities"].post,
 		onSuccess: (_res, variables) => {
 			createToast("Entity created", "success");
 			invalidateEntities();

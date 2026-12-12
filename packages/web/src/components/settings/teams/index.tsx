@@ -28,7 +28,7 @@ import { Tags } from "../tags";
 
 export const CreateTeam = () => {
 	const { mutate, isPending } = useMutation({
-		mutationFn: api["/api/dashboard/teams"].post,
+		mutationFn: api["/api/internal/teams"].post,
 		onSuccess: async (result) => {
 			const response = await result.json();
 			if (typeof response === "string") throw new Error(response);
@@ -122,23 +122,15 @@ const TeamSettingsContent = ({ teamId }: { teamId: string }) => {
 
 	const { mutate: save } = useMutation({
 		scope: { id: `team:${teamId}` },
-		mutationFn: api["/api/dashboard/team/{team_id}"].put,
+		mutationFn: api["/api/internal/teams/{team_id}"].patch,
 		onSuccess: () => {
 			invalidateTeams();
 			createToast("Team updated", "success");
 		},
 		onError: (failure) => createToast(failure.message, "error"),
 	});
-	const saveTeam = (nextName: string, nextMembers: Tag[], nextScope: typeof projectScope, nextAccess: Tag[]) => {
-		if (!nextName.trim()) return;
-		save({
-			params: { team_id: teamId },
-			json: {
-				displayName: nextName,
-				users: nextMembers.map((tag) => tag.value),
-				projects: nextScope === "all" ? "all" : nextScope === "selected" ? nextAccess.map((tag) => tag.value) : [],
-			},
-		});
+	const saveTeam = (json: Parameters<typeof save>[0]["json"]) => {
+		save({ params: { team_id: teamId }, json });
 	};
 
 	if (isLoadingError) return <SettingsLoadError error={error} resource="team settings" />;
@@ -157,8 +149,9 @@ const TeamSettingsContent = ({ teamId }: { teamId: string }) => {
 						required
 						onChange={(event) => setName(event.target.value)}
 						onBlur={(event) => {
-							if (event.currentTarget.value !== team.displayName) {
-								saveTeam(event.currentTarget.value, members, projectScope, access);
+							const displayName = event.currentTarget.value.trim();
+							if (displayName && displayName !== team.displayName) {
+								saveTeam({ displayName });
 							}
 						}}
 					/>
@@ -171,12 +164,12 @@ const TeamSettingsContent = ({ teamId }: { teamId: string }) => {
 					onAdd={(tag) => {
 						const next = [...members, tag];
 						setMembers(next);
-						saveTeam(name, next, projectScope, access);
+						saveTeam({ users: next.map((tag) => tag.value) });
 					}}
 					onDelete={(index) => {
 						const next = members.filter((_, i) => i !== index);
 						setMembers(next);
-						saveTeam(name, next, projectScope, access);
+						saveTeam({ users: next.map((tag) => tag.value) });
 					}}
 				/>
 				<SettingsField
@@ -190,7 +183,9 @@ const TeamSettingsContent = ({ teamId }: { teamId: string }) => {
 						onChange={(event) => {
 							const next = event.currentTarget.value as typeof projectScope;
 							setProjectScope(next);
-							saveTeam(name, members, next, access);
+							saveTeam({
+								projects: next === "all" ? "all" : next === "selected" ? access.map((tag) => tag.value) : [],
+							});
 						}}
 					>
 						<option value="none">No projects</option>
@@ -209,12 +204,12 @@ const TeamSettingsContent = ({ teamId }: { teamId: string }) => {
 						onAdd={(tag) => {
 							const next = [...access, tag];
 							setAccess(next);
-							saveTeam(name, members, projectScope, next);
+							saveTeam({ projects: next.map((tag) => tag.value) });
 						}}
 						onDelete={(index) => {
 							const next = access.filter((_, i) => i !== index);
 							setAccess(next);
-							saveTeam(name, members, projectScope, next);
+							saveTeam({ projects: next.map((tag) => tag.value) });
 						}}
 					/>
 				)}

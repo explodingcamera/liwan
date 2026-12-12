@@ -419,8 +419,8 @@ const AuthenticationForm = ({
 			groupClaimName: settings.provider === "oidc" ? settings.groupClaimName : "",
 		};
 
-		api["/api/dashboard/admin/auth"]
-			.put({ json: request })
+		api["/api/internal/settings/authentication"]
+			.patch({ json: request })
 			.json()
 			.then(async (next) => {
 				if (typeof next === "string") throw new Error(next);

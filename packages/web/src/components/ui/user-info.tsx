@@ -60,7 +60,7 @@ export const LoginButton = () => {
 									// biome-ignore lint/suspicious/noDocumentCookie: Cookie Store API is not supported in all browsers.
 									document.cookie = "liwan-profile=; Max-Age=0; Path=/";
 								}
-								api["/api/dashboard/auth/logout"].post().then(() => {
+								api["/api/internal/auth/logout"].post().then(() => {
 									queryClient.clear();
 									window.location.href = appPath("/");
 								});
