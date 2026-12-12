@@ -6,28 +6,35 @@ use crate::utils::{
 use anyhow::{Context, Result, bail};
 use config::{File, FileFormat, Value};
 use jiff::{SignedDuration, Span, SpanRelativeTo, ToSpan};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::num::NonZeroU16;
 use std::str::FromStr;
 use url::Url;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Configuration for a Liwan server.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct Config {
+    /// Public HTTP or HTTPS URL, optionally with a base path.
     pub base_url: String,
+    /// Port or socket address to listen on.
     listen: Option<ListenAddr>,
+    /// Older name for `listen`. Use `listen` in new configurations.
     port: Option<ListenAddr>,
-    // don't load favicons from the duckduckgo api
+    /// Disable favicon fetching from DuckDuckGo.
     pub disable_favicons: bool,
     pub disable_ntp_check: bool,
     /// Links shown in the dashboard footer.
     pub footer_links: Vec<FooterLink>,
     /// HTML inserted directly into the dashboard's `<head>`.
     pub head_html: OneOrMany<String>,
+    /// Directory for Liwan's databases. The default depends on the platform.
     pub data_dir: String,
 
     /// Dashboard session lifetime, or idle timeout when renewal is enabled.
+    #[schemars(with = "String")]
     pub session_duration: Span,
     /// Renew browser sessions on authenticated requests and MCP connections on token refresh. Defaults to false.
     pub session_auto_renew: bool,
@@ -39,8 +46,13 @@ pub struct Config {
 
     /// Client IP header names or provider presets.
     /// Presets: `cloudflare`, `fastly`, `fly`, `cloudfront`, and `akamai`.
+    #[schemars(with = "OneOrMany<String>")]
     pub trusted_headers: OneOrMany<ClientIpHeaderSource>,
+    /// Trusted proxy addresses or networks. Use `*` to trust all peers.
+    #[schemars(with = "OneOrMany<String>")]
     pub trusted_proxies: OneOrMany<TrustedProxy>,
+    /// Hour of day in the server's local time zone when visitor grouping resets.
+    #[schemars(range(min = 0, max = 23))]
     pub visitor_group_rotation_hour: u8,
 }
 
@@ -83,7 +95,7 @@ impl Default for Config {
 }
 
 /// MCP access settings.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct McpConfig {
     /// Enable MCP. Defaults to false.
@@ -93,14 +105,14 @@ pub struct McpConfig {
 }
 
 /// A link or HTML shown in the dashboard footer.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, JsonSchema)]
 #[serde(untagged)]
 pub enum FooterLink {
     Html(String),
     Link { label: String, url: String },
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct GeoIpConfig {
     /// GeoIP header mappings or provider presets.
@@ -124,7 +136,7 @@ impl Default for GeoIpConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, JsonSchema)]
 #[serde(default)]
 pub struct DuckdbConfig {
     pub memory_limit: Option<String>,
@@ -132,14 +144,16 @@ pub struct DuckdbConfig {
     pub temp_directory: Option<String>,
     pub max_temp_directory_size: Option<String>,
     /// Time between periodic checkpoints. Zero disables periodic checkpoints.
+    #[schemars(with = "String")]
     pub checkpoint_interval: Span,
     /// Write-ahead log size at which DuckDB automatically checkpoints.
     pub checkpoint_threshold: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default)]
 pub struct LimitsConfig {
+    #[schemars(range(min = 1, max = 10))]
     pub report_max_concurrency: usize,
     pub report_timeout_seconds: u64,
     pub report_max_range_days: i64,
@@ -169,7 +183,7 @@ impl Default for LimitsConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, JsonSchema)]
 #[serde(untagged)]
 pub enum MaxMindAccountId {
     String(String),
@@ -185,7 +199,7 @@ impl std::fmt::Display for MaxMindAccountId {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, JsonSchema)]
 #[serde(untagged)]
 pub enum ListenAddr {
     Port(u16),
@@ -204,6 +218,26 @@ impl ListenAddr {
 pub static DEFAULT_CONFIG: &str = include_str!("../../../data/config.example.toml");
 
 impl Config {
+    /// Write the editor schema if its contents have changed.
+    #[cfg(debug_assertions)]
+    pub(crate) fn save_schema(path: &std::path::Path) -> Result<()> {
+        let mut schema = schemars::generate::SchemaSettings::draft07()
+            .for_deserialize()
+            .into_generator()
+            .into_root_schema_for::<Self>();
+        // The default data directory depends on the machine generating the schema.
+        if let Some(data_dir) =
+            schema.get_mut("properties").and_then(|properties| properties["data_dir"].as_object_mut())
+        {
+            data_dir.remove("default");
+        }
+        let schema = serde_json::to_string_pretty(&schema)? + "\n";
+        if std::fs::read_to_string(path).ok().as_deref() != Some(&schema) {
+            std::fs::write(path, schema)?;
+        }
+        Ok(())
+    }
+
     /// Returns the validated session lifetime as a fixed duration.
     pub(crate) fn session_duration(&self) -> std::time::Duration {
         self.session_duration

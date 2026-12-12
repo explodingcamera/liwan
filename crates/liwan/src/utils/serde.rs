@@ -1,9 +1,18 @@
 use ::serde::{Deserialize, Serialize};
+use schemars::JsonSchema;
 use std::ops::Deref;
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, JsonSchema)]
+#[schemars(with = "OneOrManyInput<T>")]
 #[serde(transparent)]
 pub struct OneOrMany<T>(Vec<T>);
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(untagged)]
+enum OneOrManyInput<T> {
+    One(T),
+    Many(Vec<T>),
+}
 
 impl<T> Default for OneOrMany<T> {
     fn default() -> Self {
@@ -42,16 +51,9 @@ impl<T> IntoIterator for OneOrMany<T> {
 
 impl<'de, T: Deserialize<'de>> Deserialize<'de> for OneOrMany<T> {
     fn deserialize<D: ::serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        #[serde(untagged)]
-        enum Input<T> {
-            One(T),
-            Many(Vec<T>),
-        }
-
-        Ok(Self(match Input::deserialize(deserializer)? {
-            Input::One(value) => vec![value],
-            Input::Many(values) => values,
+        Ok(Self(match OneOrManyInput::deserialize(deserializer)? {
+            OneOrManyInput::One(value) => vec![value],
+            OneOrManyInput::Many(values) => values,
         }))
     }
 }

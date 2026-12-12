@@ -70,6 +70,7 @@ pub struct Dev {
 #[argh(subcommand)]
 pub enum DevCommand {
     Seed(SeedDatabase),
+    GenerateConfigSchema(GenerateConfigSchema),
     GenerateOpenApi(GenerateOpenApi),
     ResetDb(ResetDb),
 }
@@ -79,6 +80,16 @@ pub enum DevCommand {
 #[argh(subcommand, name = "seed")]
 /// Seed the database with some test data
 pub struct SeedDatabase {}
+
+#[derive(FromArgs)]
+#[cfg(debug_assertions)]
+#[argh(subcommand, name = "generate-config-schema")]
+/// Generate the JSON Schema for liwan.config.toml
+pub struct GenerateConfigSchema {
+    #[argh(option, short = 'o')]
+    /// path to write the schema to (default: config.schema.json)
+    output: Option<std::path::PathBuf>,
+}
 
 #[derive(FromArgs)]
 #[cfg(debug_assertions)]
@@ -224,8 +235,12 @@ pub fn handle_command(mut config: Config, cmd: Command) -> Result<()> {
                 app.seed_database(10_000_000)?;
                 println!("Database seeded with test data");
             }
+            DevCommand::GenerateConfigSchema(GenerateConfigSchema { output }) => {
+                let path = output.as_deref().unwrap_or(std::path::Path::new("config.schema.json"));
+                Config::save_schema(path)?;
+            }
             DevCommand::GenerateOpenApi(_) => {
-                let app = Liwan::try_new(config)?;
+                let app = Liwan::new_memory(config)?;
                 let (events, _) = tokio::sync::mpsc::channel(1);
                 let (exits, _) = tokio::sync::mpsc::channel(1);
                 let (_, spec) = crate::web::router(app, crate::web::EventQueues { events, exits })?;

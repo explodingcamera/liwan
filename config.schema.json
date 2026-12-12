@@ -1,0 +1,453 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Config",
+  "description": "Configuration for a Liwan server.",
+  "type": "object",
+  "properties": {
+    "base_url": {
+      "description": "Public HTTP or HTTPS URL, optionally with a base path.",
+      "type": "string",
+      "default": "http://localhost:9042"
+    },
+    "data_dir": {
+      "description": "Directory for Liwan's databases. The default depends on the platform.",
+      "type": "string"
+    },
+    "disable_favicons": {
+      "description": "Disable favicon fetching from DuckDuckGo.",
+      "type": "boolean",
+      "default": false
+    },
+    "disable_ntp_check": {
+      "type": "boolean",
+      "default": false
+    },
+    "duckdb": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/DuckdbConfig"
+        }
+      ],
+      "default": {
+        "checkpoint_interval": "PT0S",
+        "checkpoint_threshold": null,
+        "max_temp_directory_size": null,
+        "memory_limit": null,
+        "temp_directory": null,
+        "threads": null
+      }
+    },
+    "footer_links": {
+      "description": "Links shown in the dashboard footer.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/definitions/FooterLink"
+      }
+    },
+    "geoip": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/GeoIpConfig"
+        }
+      ],
+      "default": {
+        "headers": [],
+        "maxmind_account_id": null,
+        "maxmind_db_path": null,
+        "maxmind_edition": "GeoLite2-City",
+        "maxmind_license_key": null
+      }
+    },
+    "head_html": {
+      "description": "HTML inserted directly into the dashboard's `<head>`.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/OneOrManyInput"
+        }
+      ],
+      "default": []
+    },
+    "limits": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/LimitsConfig"
+        }
+      ],
+      "default": {
+        "report_max_concurrency": 8,
+        "report_max_datapoints": 2000,
+        "report_max_dimension_results": 1000,
+        "report_max_filter_value_bytes": 2048,
+        "report_max_filters": 20,
+        "report_max_range_days": 3660,
+        "report_min_avg_time_on_site_samples": 5,
+        "report_min_bounce_rate_sessions": 10,
+        "report_timeout_seconds": 30
+      }
+    },
+    "listen": {
+      "description": "Port or socket address to listen on.",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/ListenAddr"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "mcp": {
+      "description": "Read-only analytics over MCP.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/McpConfig"
+        }
+      ],
+      "default": {
+        "allowed_client_ids": null,
+        "enabled": false
+      }
+    },
+    "port": {
+      "description": "Older name for `listen`. Use `listen` in new configurations.",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/ListenAddr"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "session_auto_renew": {
+      "description": "Renew browser sessions on authenticated requests and MCP connections on token refresh. Defaults to false.",
+      "type": "boolean",
+      "default": false
+    },
+    "session_duration": {
+      "description": "Dashboard session lifetime, or idle timeout when renewal is enabled.",
+      "type": "string",
+      "default": "P14D"
+    },
+    "trusted_headers": {
+      "description": "Client IP header names or provider presets.\nPresets: `cloudflare`, `fastly`, `fly`, `cloudfront`, and `akamai`.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/OneOrManyInput"
+        }
+      ],
+      "default": [
+        "x-forwarded-for"
+      ]
+    },
+    "trusted_proxies": {
+      "description": "Trusted proxy addresses or networks. Use `*` to trust all peers.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/OneOrManyInput"
+        }
+      ],
+      "default": [
+        "127.0.0.1/8",
+        "::1/128"
+      ]
+    },
+    "visitor_group_rotation_hour": {
+      "description": "Hour of day in the server's local time zone when visitor grouping resets.",
+      "type": "integer",
+      "format": "uint8",
+      "default": 4,
+      "maximum": 23,
+      "minimum": 0
+    }
+  },
+  "definitions": {
+    "DuckdbConfig": {
+      "type": "object",
+      "properties": {
+        "checkpoint_interval": {
+          "description": "Time between periodic checkpoints. Zero disables periodic checkpoints.",
+          "type": "string",
+          "default": "PT0S"
+        },
+        "checkpoint_threshold": {
+          "description": "Write-ahead log size at which DuckDB automatically checkpoints.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "max_temp_directory_size": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "memory_limit": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "temp_directory": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "threads": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "default": null,
+          "maximum": 65535,
+          "minimum": 1
+        }
+      }
+    },
+    "FooterLink": {
+      "description": "A link or HTML shown in the dashboard footer.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "label",
+            "url"
+          ]
+        }
+      ]
+    },
+    "GeoIpConfig": {
+      "type": "object",
+      "properties": {
+        "headers": {
+          "description": "GeoIP header mappings or provider presets.\nPresets: `akamai`, `cloudflare`, `cloudfront`, `netlify`, and `vercel`.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/OneOrManyInput2"
+            }
+          ],
+          "default": []
+        },
+        "maxmind_account_id": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/MaxMindAccountId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "maxmind_db_path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "maxmind_edition": {
+          "type": "string",
+          "default": "GeoLite2-City"
+        },
+        "maxmind_license_key": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      }
+    },
+    "GeoIpHeaderMapping": {
+      "type": "object",
+      "properties": {
+        "city": {
+          "type": "string"
+        },
+        "country": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "country",
+        "city"
+      ]
+    },
+    "GeoIpHeaderSource": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/GeoIpProvider"
+        },
+        {
+          "$ref": "#/definitions/GeoIpHeaderMapping"
+        }
+      ]
+    },
+    "GeoIpProvider": {
+      "type": "string",
+      "enum": [
+        "akamai",
+        "cloudflare",
+        "cloudfront",
+        "netlify",
+        "vercel"
+      ]
+    },
+    "LimitsConfig": {
+      "type": "object",
+      "properties": {
+        "report_max_concurrency": {
+          "type": "integer",
+          "format": "uint",
+          "default": 8,
+          "maximum": 10,
+          "minimum": 1
+        },
+        "report_max_datapoints": {
+          "type": "integer",
+          "format": "uint",
+          "default": 2000,
+          "minimum": 0
+        },
+        "report_max_dimension_results": {
+          "type": "integer",
+          "format": "uint",
+          "default": 1000,
+          "minimum": 0
+        },
+        "report_max_filter_value_bytes": {
+          "type": "integer",
+          "format": "uint",
+          "default": 2048,
+          "minimum": 0
+        },
+        "report_max_filters": {
+          "type": "integer",
+          "format": "uint",
+          "default": 20,
+          "minimum": 0
+        },
+        "report_max_range_days": {
+          "type": "integer",
+          "format": "int64",
+          "default": 3660
+        },
+        "report_min_avg_time_on_site_samples": {
+          "description": "Minimum measured pageviews for average time in summary and dimension reports.",
+          "type": "integer",
+          "format": "uint64",
+          "default": 5,
+          "minimum": 0
+        },
+        "report_min_bounce_rate_sessions": {
+          "description": "Minimum entry sessions for bounce rates in summary and dimension reports.",
+          "type": "integer",
+          "format": "uint64",
+          "default": 10,
+          "minimum": 0
+        },
+        "report_timeout_seconds": {
+          "type": "integer",
+          "format": "uint64",
+          "default": 30,
+          "minimum": 0
+        }
+      }
+    },
+    "ListenAddr": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "MaxMindAccountId": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      ]
+    },
+    "McpConfig": {
+      "description": "MCP access settings.",
+      "type": "object",
+      "properties": {
+        "allowed_client_ids": {
+          "description": "Exact OAuth client IDs. Omit to allow any valid client, or set an empty list to allow none.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "default": null,
+          "items": {
+            "type": "string"
+          }
+        },
+        "enabled": {
+          "description": "Enable MCP. Defaults to false.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "OneOrManyInput": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "OneOrManyInput2": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/GeoIpHeaderSource"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/GeoIpHeaderSource"
+          }
+        }
+      ]
+    }
+  }
+}

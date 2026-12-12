@@ -300,7 +300,12 @@ pub async fn start_webserver(app: Arc<Liwan>, queues: EventQueues) -> Result<()>
     let router = router(app.clone(), queues)?;
 
     #[cfg(debug_assertions)]
-    save_spec(router.1)?;
+    {
+        save_spec(router.1)?;
+        if std::path::Path::new("data/config.example.toml").is_file() {
+            crate::config::Config::save_schema(std::path::Path::new("config.schema.json"))?;
+        }
+    }
 
     let socket_addrs: Vec<_> =
         app.config.listen_addr().to_socket_addrs().context("Failed to resolve listen address")?.collect();
