@@ -1,7 +1,7 @@
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use jiff::{SignedDuration, Timestamp};
 use liwan::app::Liwan;
-use liwan::app::reports::{DateRange, Dimension, Metric, TimeseriesInterval, queries};
+use liwan::app::core::reports::{DateRange, Dimension, Metric, TimeseriesInterval, queries};
 use liwan::config::Config;
 use std::time::Duration;
 

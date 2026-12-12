@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    app::{ExternalAuthProvider, ExternalAuthSettings, GroupTeamMapping},
+    app::core::{ExternalAuthProvider, ExternalAuthSettings, GroupTeamMapping},
     web::{
         RouterState,
         auth::session::Admin,

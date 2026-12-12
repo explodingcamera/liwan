@@ -88,8 +88,8 @@ pub fn custom_events_report(
 mod tests {
     use super::*;
     use crate::app::Liwan;
+    use crate::app::core::reports::Dimension;
     use crate::app::models::FilterType;
-    use crate::app::reports::Dimension;
     use crate::config::Config;
     use jiff::{SignedDuration, Timestamp};
 

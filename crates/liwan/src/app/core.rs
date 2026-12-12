@@ -2,6 +2,7 @@ mod api_keys;
 mod entities;
 mod events;
 mod external_auth;
+pub mod oauth;
 mod onboarding;
 mod projects;
 pub mod reports;

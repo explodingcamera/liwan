@@ -3,6 +3,7 @@ mod auth;
 mod authentication;
 mod entities;
 mod me;
+pub(crate) mod oauth;
 mod projects;
 mod reports;
 mod settings;

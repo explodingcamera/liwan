@@ -179,7 +179,7 @@ pub fn handle_command(mut config: Config, cmd: Command) -> Result<()> {
         }
         Command::Prune(prune) => {
             let app = Liwan::try_new(config)?;
-            let mut totals = crate::app::PruneStats::default();
+            let mut totals = crate::app::core::PruneStats::default();
             for entity in app.entities.all()? {
                 let settings = app.settings.resolved_for_entity(&entity.id);
                 let stats = app.events.prune_entity(&entity.id, &settings, prune.dry_run)?;

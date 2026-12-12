@@ -59,13 +59,7 @@ tracing = { version = "0.1", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 # web
-axum = { version = "0.8", default-features = false, features = [
-  "http1",
-  "json",
-  "original-uri",
-  "query",
-  "tokio",
-] }
+axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "original-uri", "query", "tokio"] }
 axum-extra = { version = "0.12", default-features = false, features = ["cookie"] }
 bottlecap-tower = { version = "0.2.0", features = ["axum"] }
 http = "1.6"

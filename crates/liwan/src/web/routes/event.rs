@@ -337,7 +337,7 @@ pub(super) fn event_properties(properties: Option<RawEventProperties>) -> Result
             }
         };
         let key = key.trim();
-        crate::app::reports::validate_property_key(key)?;
+        crate::app::core::reports::validate_property_key(key)?;
         if value.chars().count() > MAX_PROPERTY_VALUE_CHARS {
             anyhow::bail!("property values cannot be longer than {MAX_PROPERTY_VALUE_CHARS} characters");
         }

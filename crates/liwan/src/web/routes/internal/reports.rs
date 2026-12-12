@@ -1,8 +1,8 @@
-use crate::app::models::ProjectAccess;
-use crate::app::reports::{
+use crate::app::core::reports::{
     self, BreakdownRequest, BreakdownResponse, CurrentVisitors, CustomEventsRequest, CustomEventsResponse,
     StatsRequest, StatsResponse, TimeseriesRequest, TimeseriesResponse,
 };
+use crate::app::models::ProjectAccess;
 use crate::web::RouterState;
 use crate::web::webext::ApiResult;
 use aide::axum::{ApiRouter, routing::*};

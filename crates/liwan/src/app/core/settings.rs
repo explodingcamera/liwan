@@ -5,8 +5,8 @@ use std::sync::{Arc, RwLock};
 use anyhow::{Result, bail};
 use rusqlite::OptionalExtension;
 
+use crate::app::core::reports::{Dimension, Metric};
 use crate::app::models::{CustomData, DisplayOverride, GeoDetail, ProjectDisplaySettings, ResolvedCollectionSettings};
-use crate::app::reports::{Dimension, Metric};
 use crate::app::{SqlitePool, models};
 
 #[derive(Clone)]

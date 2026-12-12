@@ -1,29 +1,22 @@
-mod core;
+pub mod core;
 mod db;
-
 pub mod models;
-pub use core::reports;
-pub use core::{
-    ExternalAuthLogin, ExternalAuthProvider, ExternalAuthSettings, ExternalAuthStart, GroupTeamMapping,
-    LiwanExternalAuth,
-};
+
 use std::sync::Arc;
 
-use crate::{config::Config, utils::writable::check_directory_writable};
-
-use crate::utils::r2d2_sqlite::SqliteConnectionManager;
 use anyhow::{Context, Result};
-use core::{
-    LiwanApiKeys, LiwanEntities, LiwanEvents, LiwanOnboarding, LiwanProjectSettings, LiwanProjects, LiwanSessions,
-    LiwanSettings, LiwanTeams,
-};
 use duckdb::DuckdbConnectionManager;
+
+use crate::config::Config;
+use crate::utils::r2d2_sqlite::SqliteConnectionManager;
+use crate::utils::writable::check_directory_writable;
+
+use core::oauth::LiwanOAuth;
+use core::*;
 
 pub type DuckDBConn = r2d2::PooledConnection<DuckdbConnectionManager>;
 pub type DuckDBPool = r2d2::Pool<DuckdbConnectionManager>;
 pub type SqlitePool = r2d2::Pool<SqliteConnectionManager>;
-pub(crate) use core::LiwanUsers;
-pub use core::{ApiKeyAccess, PruneStats};
 
 /// Keep the registered callback path so existing identity providers continue to work.
 pub(crate) const OIDC_CALLBACK: &str = "/api/dashboard/auth/external/callback";
@@ -34,6 +27,7 @@ pub struct Liwan {
 
     pub events: LiwanEvents,
     pub api_keys: LiwanApiKeys,
+    pub oauth: LiwanOAuth,
     pub users: LiwanUsers,
     pub sessions: LiwanSessions,
     pub external_auth: LiwanExternalAuth,
@@ -97,7 +91,8 @@ impl Liwan {
             teams: LiwanTeams::new(conn_app.clone()),
             settings: LiwanSettings::try_new(conn_app.clone())?,
             project_settings: LiwanProjectSettings::new(conn_app.clone()),
-            users: LiwanUsers::new(conn_app),
+            users: LiwanUsers::new(conn_app.clone()),
+            oauth: LiwanOAuth::new(conn_app, config.public_url("/mcp")?, None),
 
             events_pool: conn_events,
             report_permits: Arc::new(tokio::sync::Semaphore::new(config.limits.report_max_concurrency)),

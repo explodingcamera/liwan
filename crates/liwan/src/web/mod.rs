@@ -201,6 +201,10 @@ pub fn router(app: Arc<Liwan>, queues: EventQueues) -> Result<(axum::Router<()>,
         untrusted_proxy_warning: Arc::new(UntrustedProxyWarning::default()),
         settings_update: Arc::new(tokio::sync::Mutex::new(())),
     };
+    let csrf = axum::middleware::from_fn_with_state(state.clone(), auth::session::protect_mutations);
+    // Generate the OAuth client types before the connection flow is mounted.
+    let consent =
+        ApiRouter::new().nest("/api/internal", routes::internal::oauth::router(&app.config)).route_layer(csrf);
     let router = ApiRouter::new()
         .nest("/api/event", routes::event::router(&app.config))
         .nest("/api/internal", routes::internal::router(state.clone()))
@@ -209,6 +213,7 @@ pub fn router(app: Arc<Liwan>, queues: EventQueues) -> Result<(axum::Router<()>,
         .finish_api(&mut frontend)
         .merge(public_router)
         .with_state(state.clone());
+    let _ = consent.finish_api(&mut frontend);
 
     let base_path = app.config.base_path();
     let router = if base_path.is_empty() {

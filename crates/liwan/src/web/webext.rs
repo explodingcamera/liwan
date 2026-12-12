@@ -2,7 +2,7 @@ use std::convert::Infallible;
 use std::fmt::Display;
 use std::net::{IpAddr, SocketAddr};
 
-use crate::app::reports::ReportError;
+use crate::app::core::reports::ReportError;
 use crate::config::Config;
 use crate::utils::geoip_headers::parse_geoip_headers;
 use crate::utils::ip_headers::{parse_client_ip, should_trust_proxy_headers};

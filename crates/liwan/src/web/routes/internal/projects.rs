@@ -1,8 +1,5 @@
-use crate::app::models::{DisplayOverride, ProjectAccess};
-use crate::app::{
-    models::{Project, ProjectDisplaySettings, ProjectVisibility},
-    reports::{Dimension, Metric},
-};
+use crate::app::core::reports::{Dimension, Metric};
+use crate::app::models::{DisplayOverride, Project, ProjectAccess, ProjectDisplaySettings, ProjectVisibility};
 use crate::web::{
     RouterState,
     auth::session::Admin,

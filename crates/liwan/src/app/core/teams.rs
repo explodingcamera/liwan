@@ -3,7 +3,8 @@ use rand::distr::{Alphanumeric, SampleString};
 use std::collections::HashSet;
 
 use crate::app::{
-    GroupTeamMapping, SqlitePool,
+    SqlitePool,
+    core::GroupTeamMapping,
     models::{Access, AccessPermission, AccessScope, Team},
 };
 
@@ -160,7 +161,8 @@ impl LiwanTeams {
 #[cfg(test)]
 mod tests {
     use crate::app::{
-        GroupTeamMapping, Liwan,
+        Liwan,
+        core::GroupTeamMapping,
         models::{AccessPermission, AccessScope, Entity, Project, ProjectVisibility, UserRole},
     };
     use crate::config::Config;
