@@ -28,8 +28,8 @@ Install Liwan as a [single binary](https://liwan.dev/install/binary/) or [Docker
 **Privacy first**\
 No tracking cookies or cross-site tracking. **Your analytics data stays on your server**, and raw IP addresses aren't recorded. See [what Liwan collects](https://liwan.dev/collected-data/).
 
-**Control what you collect**\
-[Set how long to keep your data](https://liwan.dev/collected-data/#retention-and-pruning) and adjust location detail, campaign tracking, visitor grouping, and session metrics.
+**Built-in MCP Server**\
+Connect your agent to Liwan and ask questions about your traffic in plain language. Your agent can query Liwan directly, so there’s no need to export a report.
 
 **Easy to integrate**\
 [Add one script tag](https://liwan.dev/guides/tracking/) to your site, or send events directly from your server. Track pageviews and custom events with any framework or CMS.

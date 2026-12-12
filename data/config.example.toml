@@ -6,7 +6,7 @@ listen = 9042  # The port to listen on (http)
 ## defaults to ./liwan-data on other platforms
 # data_dir = "./liwan-data"
 
-## Dashboard session lifetime.
+## Dashboard session lifetime. MCP connections have a separate 30-day lifetime.
 session_duration = "14d"
 
 ## Renew browser sessions on activity and MCP connections on token refresh.
@@ -22,12 +22,15 @@ disable_favicons = false
 # head_html = '<meta name="custom" content="value">'
 # head_html = ['<meta name="custom" content="value">', '<link rel="stylesheet" href="https://example.com/style.css">']
 
-## Trusted client IP headers (used in order), defaults to X-Forwarded-For.
-## Presets: cloudflare, fastly, fly, cloudfront, akamai.
+## Check these headers in order, and only accept them from a trusted proxy.
+## Use header names (case-insensitive) or presets: cloudflare, fastly, fly, cloudfront, akamai.
+## For X-Forwarded-For and Forwarded, use the first untrusted address walking back from the proxy.
+## Set trusted_headers or trusted_proxies to [] to disable forwarded client IPs.
 trusted_headers = ["X-Forwarded-For"]
 
-## Trusted reverse proxies (IP or CIDR), defaults to the IPv4 and IPv6 loopback ranges.
-## Use "*" to trust all direct peers only when network access to liwan is restricted.
+## Trusted reverse proxies (IP addresses or CIDR ranges). The defaults trust only loopback.
+## If your proxy runs in Docker, use its actual address or subnet.
+## Use "*" only if untrusted peers cannot connect directly to Liwan.
 trusted_proxies = ["127.0.0.1/8", "::1/128"]
 
 ## Hour of day, in the server's local timezone, when visitor grouping salts rotate.
@@ -44,7 +47,7 @@ visitor_group_rotation_hour = 4
 ## Otherwise, the database will be downloaded automatically and stored in the data_dir
 # maxmind_db_path = "./GeoLite2-City.mmdb"
 
-## Read location data supplied by a trusted proxy.
+## Read location data supplied by a trusted proxy. MaxMind takes precedence when available.
 ## Presets: akamai, cloudflare, cloudfront, netlify, vercel.
 ## Multiple presets and custom mappings are also supported, in priority order:
 # headers = ["cloudflare", { country = "X-Country", city = "X-City" }]
@@ -68,15 +71,18 @@ visitor_group_rotation_hour = 4
 # max_temp_directory_size = "10GiB"
 
 [mcp]
+## Allow MCP clients to connect.
 enabled = false
-## Optional list of client metadata URLs. An empty list blocks all clients.
+## Restrict connections to exact client metadata URLs. Omit to allow any compatible client,
+## subject to user approval. An empty list blocks all clients.
+## LIWAN_MCP_ALLOWED_CLIENT_IDS accepts comma-separated URLs. An empty value blocks all clients.
+## Use TOML if a URL contains a comma.
 # allowed_client_ids = ["https://example.com/client.json"]
 
 [limits]
-## See https://liwan.dev/reference/configuration/#report-limits for details.
-
-## Maximum time to wait for and run a report, and how many reports can run at once.
+## Timeout in seconds, including time spent waiting for a query slot.
 report_timeout_seconds = 30
+## Number of reports that can run at once. Set this between 1 and 10.
 report_max_concurrency = 8
 
 ## Limit the date range, breakdown values, and time buckets in each report.
@@ -88,6 +94,7 @@ report_max_datapoints = 2000
 report_max_filters = 20
 report_max_filter_value_bytes = 2048
 
-## Hide session metrics when there are too few samples. Set a minimum to 0 to turn it off.
+## Hide bounce rate or average time on site when there are too few entry sessions or
+## measured pageviews, respectively. Set a minimum to 0 to disable that threshold.
 report_min_bounce_rate_sessions = 10
 report_min_avg_time_on_site_samples = 5

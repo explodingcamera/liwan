@@ -383,11 +383,8 @@ fn map_env_key(key: &str) -> Option<String> {
     if key == "geoip_headers" {
         return Some("geoip.headers".to_string());
     }
-    if key == "mcp_enabled" {
-        return Some("mcp.enabled".to_string());
-    }
     const NESTED_PREFIXES: &[(&str, &str)] =
-        &[("maxmind_", "geoip.maxmind_"), ("duckdb_", "duckdb."), ("limits_", "limits.")];
+        &[("maxmind_", "geoip.maxmind_"), ("duckdb_", "duckdb."), ("limits_", "limits."), ("mcp_", "mcp.")];
 
     for (prefix, mapped_prefix) in NESTED_PREFIXES {
         if let Some(rest) = key.strip_prefix(prefix) {
@@ -399,6 +396,10 @@ fn map_env_key(key: &str) -> Option<String> {
 }
 
 fn parse_env_value(key: &str, value: &str) -> Value {
+    if key == "mcp.allowed_client_ids" {
+        return Value::from(value.split(',').map(str::trim).filter(|id| !id.is_empty()).collect::<Vec<_>>());
+    }
+
     if ["trusted_headers", "trusted_proxies", "geoip.headers"].contains(&key) && value.contains(',') {
         return Value::from(value.split(',').map(str::trim).collect::<Vec<_>>());
     }
@@ -497,6 +498,23 @@ mod test {
 
             let config = Config::load(Some(path), [("LIWAN_MCP_ENABLED", "false")]).unwrap();
             assert!(!config.mcp.enabled);
+            assert_eq!(config.mcp.allowed_client_ids.unwrap(), clients);
+        }
+
+        let (_dir, path) = temp_config(
+            "liwan.toml",
+            r#"[mcp]
+allowed_client_ids = ["https://example.com/client.json"]"#,
+        );
+        for (value, clients) in [
+            ("", vec![]),
+            ("https://other.example/client.json", vec!["https://other.example/client.json"]),
+            (
+                "https://example.com/client.json, https://other.example/client.json",
+                vec!["https://example.com/client.json", "https://other.example/client.json"],
+            ),
+        ] {
+            let config = Config::load(Some(path.clone()), [("LIWAN_MCP_ALLOWED_CLIENT_IDS", value)]).unwrap();
             assert_eq!(config.mcp.allowed_client_ids.unwrap(), clients);
         }
     }
