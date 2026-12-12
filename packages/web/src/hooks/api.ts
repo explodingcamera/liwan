@@ -217,7 +217,7 @@ export const useDimension = ({
 			(a, b) =>
 				Number(a.value == null) - Number(b.value == null) ||
 				(metric === "bounce_rate" ? (a.value ?? 0) - (b.value ?? 0) : (b.value ?? 0) - (a.value ?? 0)) ||
-				numericCollator.compare(a.dimensionValue, b.dimensionValue),
+				numericCollator.compare(a.dimensionValue ?? "", b.dimensionValue ?? ""),
 		);
 		return { data: sortedData, biggest, isLoading: isPending || (isFetching && isPlaceholderData), error };
 	}, [data, isFetching, isPending, isPlaceholderData, error, metric]);

@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use jiff::{SignedDuration, Timestamp, ToSpan, tz::TimeZone};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -8,15 +7,19 @@ use super::{
     self as reports, DateRange, Dimension, DimensionFilter, Metric, ReportError, ReportStats, TimeseriesInterval,
     execution::{ReportResult, report_project, run_report},
     queries,
+    ranges::{ReportRange, resolve_ranges, validate_range_request},
 };
+use crate::app::Liwan;
 use crate::app::models::{DisplayOverride, ProjectAccess};
-use crate::app::{DuckDBConn, Liwan};
-use crate::config::LimitsConfig;
 
 #[derive(Serialize, Deserialize, JsonSchema, Clone)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct TimeseriesResponse {
     /// Reports in the same order as the requested ranges.
     reports: Vec<reports::Timeseries>,
+    /// Bounds in request order, included when any range is relative. Null entries could not be resolved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    resolved_ranges: Option<Vec<Option<DateRange>>>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -24,13 +27,15 @@ pub(crate) struct StatsRequest {
     /// One to four presets or ranges. Results follow the input order.
     #[schemars(length(min = 1, max = 4))]
     ranges: Vec<ReportRange>,
+    /// IANA timezone for calendar dates and shortcuts. Defaults to UTC.
+    timezone: Option<String>,
     #[serde(default)]
     filters: Vec<DimensionFilter>,
     /// Event name. Defaults to `pageview`.
     event: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema, Clone)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TimeseriesRequest {
     /// One to four presets or ranges. Results follow the input order.
@@ -39,174 +44,11 @@ pub(crate) struct TimeseriesRequest {
     #[serde(default)]
     filters: Vec<DimensionFilter>,
     interval: TimeseriesInterval,
-    /// IANA time zone for bucket boundaries. Defaults to UTC.
+    /// IANA timezone for calendar dates, shortcuts, and graph buckets. Defaults to UTC.
     timezone: Option<String>,
     metric: Metric,
     /// Event name. Defaults to `pageview`.
     event: Option<String>,
-}
-
-/// A named period or explicit report boundaries.
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(untagged)]
-enum ReportRange {
-    Preset(DatePreset),
-    Bounds { start: RangeStart, end: RangeEnd },
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(untagged)]
-enum RangeStart {
-    Boundary(StartBoundary),
-    /// Inclusive RFC 3339 timestamp.
-    Timestamp(#[schemars(with = "crate::utils::timestamp::TimestampSchema")] Timestamp),
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(untagged)]
-enum RangeEnd {
-    Boundary(EndBoundary),
-    /// Exclusive RFC 3339 timestamp.
-    Timestamp(#[schemars(with = "crate::utils::timestamp::TimestampSchema")] Timestamp),
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-enum StartBoundary {
-    /// The project's earliest recorded event, regardless of the report's event name.
-    FirstEvent,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-enum EndBoundary {
-    /// The time at which the server evaluates the report.
-    Now,
-}
-
-/// Named date ranges for analytics reports.
-#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-enum DatePreset {
-    /// From the earliest event through now, subject to the range limit. Reports for one event type use that type.
-    AllTime,
-    /// The preceding seven 24-hour days.
-    #[serde(rename = "last_7_days")]
-    Last7Days,
-    /// The preceding thirty 24-hour days.
-    #[serde(rename = "last_30_days")]
-    Last30Days,
-    /// From Monday at 00:00 UTC through now.
-    ThisWeek,
-    /// The previous complete Monday-to-Monday week in UTC.
-    LastWeek,
-    /// From the beginning of the current UTC month through now.
-    ThisMonth,
-}
-
-impl DatePreset {
-    /// Return `None` for `AllTime`, which needs the first recorded event.
-    fn clock_range(self, end: Timestamp) -> anyhow::Result<Option<DateRange>> {
-        let (start, end) = match self {
-            Self::AllTime => return Ok(None),
-            Self::Last7Days => (end - SignedDuration::from_hours(7 * 24), end),
-            Self::Last30Days => (end - SignedDuration::from_hours(30 * 24), end),
-            Self::ThisWeek | Self::LastWeek => {
-                let date = TimeZone::UTC.to_datetime(end).date();
-                let monday = date
-                    .checked_sub(date.weekday().to_monday_zero_offset().days())?
-                    .to_zoned_datetime(TimeZone::UTC)?
-                    .timestamp();
-                if matches!(self, Self::LastWeek) {
-                    (monday - SignedDuration::from_hours(7 * 24), monday)
-                } else {
-                    (monday, end)
-                }
-            }
-            Self::ThisMonth => {
-                let start = TimeZone::UTC
-                    .to_datetime(end)
-                    .date()
-                    .first_of_month()
-                    .to_zoned_datetime(TimeZone::UTC)?
-                    .timestamp();
-                (start, end)
-            }
-        };
-        Ok(Some(DateRange { start, end }))
-    }
-}
-
-impl ReportRange {
-    fn resolve(
-        &self,
-        now: Timestamp,
-        first_event: Option<Timestamp>,
-        first_matching_event: Option<Timestamp>,
-    ) -> anyhow::Result<Option<DateRange>> {
-        let (start, end) = match self {
-            Self::Preset(DatePreset::AllTime) => (first_matching_event, now),
-            Self::Preset(preset) => return preset.clock_range(now),
-            Self::Bounds { start, end } => {
-                let end = match end {
-                    RangeEnd::Boundary(EndBoundary::Now) => now,
-                    RangeEnd::Timestamp(timestamp) => *timestamp,
-                };
-                match start {
-                    RangeStart::Boundary(StartBoundary::FirstEvent) => (first_event, end),
-                    RangeStart::Timestamp(start) => return Ok(Some(DateRange { start: *start, end })),
-                }
-            }
-        };
-        Ok(start.filter(|start| *start < end).map(|start| DateRange { start, end }))
-    }
-}
-
-fn validate_range_request(
-    ranges: &[ReportRange],
-    filters: &[DimensionFilter],
-    limits: &LimitsConfig,
-) -> ReportResult<Timestamp> {
-    if ranges.is_empty() || ranges.len() > 4 {
-        return Err(ReportError::Invalid("Reports require between 1 and 4 ranges"));
-    }
-    let now = Timestamp::now();
-    reports::validate_filters(filters, limits).map_err(ReportError::InvalidInput)?;
-    for range in ranges {
-        if let Some(resolved) = range.resolve(now, None, None)? {
-            reports::validate_range(&resolved, limits)?;
-        }
-    }
-    Ok(now)
-}
-
-fn resolve_ranges(
-    conn: &DuckDBConn,
-    entities: &[String],
-    event: Option<&str>,
-    ranges: &[ReportRange],
-    now: Timestamp,
-    limits: &LimitsConfig,
-) -> ReportResult<Vec<Option<DateRange>>> {
-    let first_event =
-        if ranges.iter().any(|range| matches!(range, ReportRange::Bounds { start: RangeStart::Boundary(_), .. })) {
-            queries::earliest_event(conn, entities, None)?
-        } else {
-            None
-        };
-    let first_matching_event = if ranges.iter().any(|range| matches!(range, ReportRange::Preset(DatePreset::AllTime))) {
-        queries::earliest_event(conn, entities, event)?
-    } else {
-        None
-    };
-    let ranges = ranges
-        .iter()
-        .map(|range| range.resolve(now, first_event, first_matching_event))
-        .collect::<anyhow::Result<Vec<_>>>()?;
-    for range in ranges.iter().flatten() {
-        reports::validate_range(range, limits)?;
-    }
-    Ok(ranges)
 }
 
 /// Totals in the requested range order.
@@ -224,17 +66,20 @@ struct StatsRangeResponse {
     stats: ReportStats,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema, Clone)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BreakdownRequest {
     /// One to four presets or ranges. Top values are selected separately for each range.
     #[schemars(length(min = 1, max = 4))]
     ranges: Vec<ReportRange>,
+    /// IANA timezone for calendar dates and shortcuts. Defaults to UTC.
+    timezone: Option<String>,
     #[serde(default)]
     filters: Vec<DimensionFilter>,
     pub(crate) metric: Metric,
     dimension: Dimension,
-    /// Top values to select per range, capped by the server limit. Defaults to that limit.
+    /// Top values per range. If omitted, uses the server's configured limit (1,000 by default).
+    /// Multiple ranges can return more rows because their top values are combined.
     #[schemars(range(min = 1))]
     limit: Option<usize>,
     /// For `property`, omit to list keys or supply a key to list its values.
@@ -269,8 +114,14 @@ fn report_event(
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BreakdownResponse {
     /// Reports follow the input range order. Each resolved range includes the values selected across all ranges.
-    /// This can exceed the per-range limit. Visitor groups can appear in more than one row.
+    /// Multi-range rows are ordered by dimension value and can exceed the per-range limit.
+    /// Visitor groups can appear in more than one row.
     reports: Vec<Vec<BreakdownRow>>,
+    /// Flags in request order. True if the limit omitted eligible values after combining the top values across ranges.
+    truncated: Vec<bool>,
+    /// Bounds in request order, included when any range is relative. Null entries could not be resolved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    resolved_ranges: Option<Vec<Option<DateRange>>>,
 }
 
 impl BreakdownResponse {
@@ -289,26 +140,34 @@ impl BreakdownResponse {
 #[derive(Serialize, Deserialize, JsonSchema, Clone)]
 #[serde(rename_all = "camelCase")]
 struct BreakdownRow {
-    dimension_value: String,
+    /// Raw dimension value, or null if unrecorded. Use `is_null` to filter for a null value.
+    dimension_value: Option<String>,
     /// Selected metric: event or visitor-group count, bounce fraction (0–1), or seconds.
-    /// Null means no data or too few samples for a session metric.
+    /// Null means no matching data in this range or too few samples to report a session metric. It is not zero.
     value: Option<f64>,
     display_name: Option<String>,
     icon: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(Deserialize, JsonSchema)]
 pub(crate) struct CustomEventsRequest {
     /// One to four presets or ranges. Top events are selected separately for each range.
     #[schemars(length(min = 1, max = 4))]
     ranges: Vec<ReportRange>,
+    /// IANA timezone for calendar dates and shortcuts. Defaults to UTC.
+    timezone: Option<String>,
+    #[serde(default)]
     filters: Vec<DimensionFilter>,
 }
 
 #[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct CustomEventsResponse {
     /// Reports in range order, each containing the events selected by any range.
     reports: Vec<queries::CustomEventsReport>,
+    /// Bounds in request order, included when any range is relative. Null entries could not be resolved.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    resolved_ranges: Option<Vec<Option<DateRange>>>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -330,19 +189,21 @@ pub(crate) async fn custom_events(
         return Err(ReportError::Invalid("Custom events are hidden for this project"));
     }
     let limits = app.config.limits.clone();
-    let now = validate_range_request(&req.ranges, &req.filters, &limits)?;
+    let calendar = validate_range_request(&req.ranges, &req.filters, req.timezone.as_deref(), &limits)?;
     if req.filters.iter().any(DimensionFilter::is_session_page_filter) {
         return Err(ReportError::Invalid("Entry and exit page filters are not supported for custom events"));
     }
     let limit = limits.report_max_dimension_results;
-    let reports = run_report(app, move |conn| {
-        let ranges = resolve_ranges(conn, &entities, None, &req.ranges, now, &limits)?;
+    run_report(app, move |conn| {
+        let ranges = resolve_ranges(conn, &entities, None, &req.ranges, &calendar, &limits)?;
         let resolved: Vec<_> = ranges.iter().flatten().cloned().collect();
         let mut reports = queries::custom_events_report(conn, &entities, &resolved, &req.filters, limit)?.into_iter();
-        Ok(ranges.into_iter().map(|range| range.and_then(|_| reports.next()).unwrap_or_default()).collect())
+        let reports =
+            ranges.iter().map(|range| range.as_ref().and_then(|_| reports.next()).unwrap_or_default()).collect();
+        let resolved_ranges = req.ranges.iter().any(ReportRange::is_relative).then_some(ranges);
+        Ok(CustomEventsResponse { reports, resolved_ranges })
     })
-    .await?;
-    Ok(CustomEventsResponse { reports })
+    .await
 }
 
 /// Count current visitors, with an optional page breakdown.
@@ -375,7 +236,7 @@ pub(crate) async fn timeseries(
     let (entities, display) = report_project(app, project_id, reader).await?;
 
     let limits = app.config.limits.clone();
-    let now = validate_range_request(&req.ranges, &req.filters, &limits)?;
+    let calendar = validate_range_request(&req.ranges, &req.filters, req.timezone.as_deref(), &limits)?;
     let collection = app.settings.resolved_for_entities(&entities);
     let event = report_event(req.event.as_deref(), &req.filters, Some(req.metric), display.custom_events_display())?;
 
@@ -384,7 +245,7 @@ pub(crate) async fn timeseries(
     }
 
     run_report(app, move |conn| {
-        let ranges = resolve_ranges(conn, &entities, Some(&event), &req.ranges, now, &limits)?;
+        let ranges = resolve_ranges(conn, &entities, Some(&event), &req.ranges, &calendar, &limits)?;
         let resolved: Vec<_> = ranges.iter().flatten().cloned().collect();
         let buckets = resolved
             .iter()
@@ -401,8 +262,10 @@ pub(crate) async fn timeseries(
         let mut reports =
             queries::timeseries_report(conn, &entities, &event, &resolved, &buckets, &req.filters, &req.metric)?
                 .into_iter();
-        let reports = ranges.into_iter().map(|range| range.and_then(|_| reports.next()).unwrap_or_default()).collect();
-        Ok(TimeseriesResponse { reports })
+        let reports =
+            ranges.iter().map(|range| range.as_ref().and_then(|_| reports.next()).unwrap_or_default()).collect();
+        let resolved_ranges = req.ranges.iter().any(ReportRange::is_relative).then_some(ranges);
+        Ok(TimeseriesResponse { reports, resolved_ranges })
     })
     .await
 }
@@ -416,12 +279,12 @@ pub(crate) async fn stats(
 ) -> ReportResult<StatsResponse> {
     let (entities, display) = report_project(app, project_id, reader).await?;
     let limits = app.config.limits.clone();
-    let now = validate_range_request(&req.ranges, &req.filters, &limits)?;
+    let calendar = validate_range_request(&req.ranges, &req.filters, req.timezone.as_deref(), &limits)?;
     let event = report_event(req.event.as_deref(), &req.filters, None, display.custom_events_display())?;
     let collection = app.settings.resolved_for_entities(&entities);
 
     run_report(app, move |conn| {
-        let ranges = resolve_ranges(conn, &entities, Some(&event), &req.ranges, now, &limits)?;
+        let ranges = resolve_ranges(conn, &entities, Some(&event), &req.ranges, &calendar, &limits)?;
         let resolved: Vec<_> = ranges.iter().flatten().cloned().collect();
         let mut reports = queries::overall_stats(conn, &entities, &event, &resolved, &req.filters, &limits)?;
         for stats in &mut reports {
@@ -454,7 +317,7 @@ pub(crate) async fn breakdown(
 ) -> ReportResult<BreakdownResponse> {
     let (entities, display) = report_project(app, project_id, reader).await?;
     let limits = app.config.limits.clone();
-    let now = validate_range_request(&req.ranges, &req.filters, &limits)?;
+    let calendar = validate_range_request(&req.ranges, &req.filters, req.timezone.as_deref(), &limits)?;
     let collection = app.settings.resolved_for_entities(&entities);
     let event = report_event(req.event.as_deref(), &req.filters, Some(req.metric), display.custom_events_display())?;
     match (req.dimension, req.property_key.as_deref()) {
@@ -487,14 +350,14 @@ pub(crate) async fn breakdown(
         _ => 0,
     };
     let events = app.events.clone();
-    let reports = run_report(app, move |conn| {
+    run_report(app, move |conn| {
         if property {
             let data = events.custom_data(&entities, Some(conn))?;
             if display.is_dimension_hidden(&collection, data, req.dimension) {
-                return Ok(None);
+                return Err(ReportError::Invalid("Dimension is hidden for this project"));
             }
         }
-        let ranges = resolve_ranges(conn, &entities, Some(&event), &req.ranges, now, &limits)?;
+        let ranges = resolve_ranges(conn, &entities, Some(&event), &req.ranges, &calendar, &limits)?;
         let resolved: Vec<_> = ranges.iter().flatten().cloned().collect();
         let mut tables = queries::breakdowns_report(
             conn,
@@ -510,31 +373,34 @@ pub(crate) async fn breakdown(
         )?
         .into_iter();
         let mut reports = Vec::with_capacity(ranges.len());
-        for range in ranges {
-            let stats = range.and_then(|_| tables.next()).unwrap_or_default();
-            let mut data = Vec::with_capacity(stats.len());
-            for (key, value) in stats {
-                let (display_name, icon) = match req.dimension {
-                    Dimension::Referrer => {
-                        let display_name = crate::utils::referrer::get_referer_name(&key);
+        let mut truncated = Vec::with_capacity(ranges.len());
+        for range in &ranges {
+            let table = range.as_ref().and_then(|_| tables.next()).unwrap_or_default();
+            truncated.push(table.truncated);
+            let mut data = Vec::with_capacity(table.rows.len());
+            for (key, value) in table.rows {
+                let (display_name, icon) = match (req.dimension, key.as_deref()) {
+                    (_, None) => (Some("Unknown".into()), None),
+                    (Dimension::Referrer, Some(key)) => {
+                        let display_name = crate::utils::referrer::get_referer_name(key);
                         let icon = display_name.as_deref().and_then(crate::utils::referrer::get_referer_icon);
                         (display_name, icon)
                     }
-                    Dimension::Browser => {
-                        let display_name = match key.as_str() {
+                    (Dimension::Browser, Some(key)) => {
+                        let display_name = match key {
                             "Edge" => Some("Microsoft Edge".to_string()),
                             _ => None,
                         };
                         (display_name, None)
                     }
-                    Dimension::Country => (crate::utils::geo::get_country_name(&key), None),
-                    Dimension::City => {
+                    (Dimension::Country, Some(key)) => (crate::utils::geo::get_country_name(key), None),
+                    (Dimension::City, Some(key)) => {
                         let (country, city) = key
                             .split_at_checked(2)
                             .map_or((None, None), |(a, b)| (Some(a.to_string()), Some(b.to_string())));
                         (city.filter(|city| !city.is_empty()), country)
                     }
-                    Dimension::ScreenWidth | Dimension::Orientation => {
+                    (Dimension::ScreenWidth | Dimension::Orientation, Some(key)) => {
                         let display_name =
                             key.chars().next().map(|c| c.to_uppercase().collect::<String>() + &key[c.len_utf8()..]);
                         (display_name, None)
@@ -546,25 +412,8 @@ pub(crate) async fn breakdown(
 
             reports.push(data);
         }
-        Ok(Some(reports))
+        let resolved_ranges = req.ranges.iter().any(ReportRange::is_relative).then_some(ranges);
+        Ok(BreakdownResponse { reports, truncated, resolved_ranges })
     })
-    .await?
-    .ok_or(ReportError::Invalid("Dimension is hidden for this project"))?;
-    Ok(BreakdownResponse { reports })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn calendar_week_presets_start_on_monday() -> anyhow::Result<()> {
-        let now = "2026-01-01T12:00:00Z".parse()?;
-        let monday = "2025-12-29T00:00:00Z".parse()?;
-        let previous_monday = "2025-12-22T00:00:00Z".parse()?;
-
-        assert_eq!(DatePreset::ThisWeek.clock_range(now)?, Some(DateRange { start: monday, end: now }));
-        assert_eq!(DatePreset::LastWeek.clock_range(now)?, Some(DateRange { start: previous_monday, end: monday }));
-        Ok(())
-    }
+    .await
 }

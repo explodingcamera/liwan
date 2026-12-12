@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use crate::app::DuckDBConn;
 use crate::utils::duckdb::{ParamVec, repeat_vars};
 use anyhow::Result;
@@ -9,6 +7,13 @@ use super::shared::{
     SESSION_DURATION_SQL, build_filter_clause, metric_aggregate_sql, metric_sample_count_sql, range_events_sql,
 };
 use super::{DateRange, Dimension, DimensionFilter, Metric, ReportTable};
+
+/// One range's breakdown rows and whether any eligible values were omitted.
+#[derive(Clone, Default)]
+pub struct BreakdownTable {
+    pub rows: ReportTable,
+    pub truncated: bool,
+}
 
 /// Select top dimensions per range and return their values across every requested range.
 pub fn breakdowns_report(
@@ -22,8 +27,8 @@ pub fn breakdowns_report(
     metric: &Metric,
     max_results: usize,
     min_samples: u64,
-) -> Result<Vec<ReportTable>> {
-    let mut reports = vec![BTreeMap::new(); ranges.len()];
+) -> Result<Vec<BreakdownTable>> {
+    let mut reports = vec![BreakdownTable::default(); ranges.len()];
     if entities.is_empty() || ranges.is_empty() {
         return Ok(reports);
     }
@@ -67,7 +72,7 @@ pub fn breakdowns_report(
         Dimension::Browser => ("browser", None),
         Dimension::Mobile => ("mobile::text", None),
         Dimension::Country => ("country", None),
-        Dimension::City => ("concat(country, city)", None),
+        Dimension::City => ("case when city is not null then concat(country, city) end", None),
         Dimension::UtmSource => ("utm_source", None),
         Dimension::UtmMedium => ("utm_medium", None),
         Dimension::UtmCampaign => ("utm_campaign", None),
@@ -99,7 +104,7 @@ pub fn breakdowns_report(
 			session_data as (
 				select
 					range_idx,
-					coalesce({dimension_column}, 'Unknown') as dimension_value,
+					{dimension_column} as dimension_value,
 					visitor_group_id,
 					created_at,
 					time_from_last_event,
@@ -121,11 +126,18 @@ pub fn breakdowns_report(
 				select distinct dimension_value from aggregates
 				{sample_filter}
 				qualify row_number() over (partition by range_idx order by {order_column}, dimension_value) <= {max_results}
+			),
+			truncated_ranges as (
+				select distinct a.range_idx
+				from aggregates a
+				anti join selected_keys k on a.dimension_value is not distinct from k.dimension_value
+				{sample_filter}
 			)
-		select r.range_idx, k.dimension_value, {value_sql}
+		select r.range_idx, k.dimension_value, {value_sql}, t.range_idx is not null
 		from range({range_count}) r(range_idx)
 		cross join selected_keys k
-		left join aggregates a on a.range_idx = r.range_idx and a.dimension_value = k.dimension_value;
+		left join aggregates a on a.range_idx = r.range_idx and a.dimension_value is not distinct from k.dimension_value
+		left join truncated_ranges t on t.range_idx = r.range_idx;
 	"
     );
 
@@ -133,7 +145,9 @@ pub fn breakdowns_report(
 
     let mut rows = stmt.query(params_from_iter(params))?;
     while let Some(row) = rows.next()? {
-        reports[row.get::<_, usize>(0)?].insert(row.get(1)?, row.get(2)?);
+        let report = &mut reports[row.get::<_, usize>(0)?];
+        report.rows.insert(row.get(1)?, row.get(2)?);
+        report.truncated = row.get(3)?;
     }
     Ok(reports)
 }
@@ -178,7 +192,8 @@ mod tests {
         .expect("failed to build dimension report")
         .remove(0);
 
-        assert_eq!(report.len(), max_results);
+        assert_eq!(report.rows.len(), max_results);
+        assert!(report.truncated);
     }
 
     #[test]
@@ -223,9 +238,9 @@ mod tests {
         .expect("failed to build bounce rate report")
         .remove(0);
 
-        assert_eq!(report["/popular"], Some(1.0));
-        assert_eq!(report["/small"], Some(1.0));
-        assert_eq!(report["/good"], Some(0.0));
+        assert_eq!(report.rows[&Some("/popular".into())], Some(1.0));
+        assert_eq!(report.rows[&Some("/small".into())], Some(1.0));
+        assert_eq!(report.rows[&Some("/good".into())], Some(0.0));
 
         let ranked = breakdowns_report(
             &conn,
@@ -241,8 +256,8 @@ mod tests {
         )
         .expect("failed to build ranked bounce rate report")
         .remove(0);
-        assert_eq!(ranked.len(), 1);
-        assert_eq!(ranked["/good"], Some(0.0));
+        assert_eq!(ranked.rows.len(), 1);
+        assert_eq!(ranked.rows[&Some("/good".into())], Some(0.0));
 
         let filtered = breakdowns_report(
             &conn,
@@ -258,8 +273,9 @@ mod tests {
         )
         .expect("failed to filter bounce rate report")
         .remove(0);
-        assert_eq!(filtered.len(), 1);
-        assert_eq!(filtered["/popular"], Some(1.0));
+        assert_eq!(filtered.rows.len(), 1);
+        assert_eq!(filtered.rows[&Some("/popular".into())], Some(1.0));
+        assert!(!filtered.truncated);
     }
 
     #[test]
@@ -298,8 +314,8 @@ mod tests {
         .expect("failed to build average time report")
         .remove(0);
 
-        assert_eq!(report["/"], Some(90.0));
-        assert_eq!(report["/small"], Some(600.0));
+        assert_eq!(report.rows[&Some("/".into())], Some(90.0));
+        assert_eq!(report.rows[&Some("/small".into())], Some(600.0));
 
         let ranked = breakdowns_report(
             &conn,
@@ -315,8 +331,8 @@ mod tests {
         )
         .expect("failed to build ranked average time report")
         .remove(0);
-        assert_eq!(ranked.len(), 1);
-        assert_eq!(ranked["/"], Some(90.0));
+        assert_eq!(ranked.rows.len(), 1);
+        assert_eq!(ranked.rows[&Some("/".into())], Some(90.0));
     }
 
     #[test]
@@ -354,10 +370,11 @@ mod tests {
             )
             .unwrap()
             .remove(0)
+            .rows
             .into_iter()
             .collect::<Vec<_>>()
         };
-        let row = |name: &str, value: f64| (name.to_string(), Some(value));
+        let row = |name: &str, value: f64| (Some(name.to_string()), Some(value));
 
         assert_eq!(report("pageview", None, &[]), [row("plan", 3.0), row("ref", 1.0)]);
         assert_eq!(report("signup", None, &[]), [row("source", 1.0)]);
@@ -390,6 +407,7 @@ mod tests {
             )
             .unwrap()
             .remove(0)
+            .rows
             .into_iter()
             .collect::<Vec<_>>(),
             [row("/", 1.0)]

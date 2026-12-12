@@ -102,15 +102,22 @@ async fn tools_follow_current_account_access() -> Result<()> {
     app.projects.patch(&project.id, None, Some(project.visibility), None, None)?;
     assert_eq!(projects(tool(&client, "/mcp", token, "list_projects", json!({})).await), 1);
     app.events_conn()?.execute(
-        "insert into events (entity_id, visitor_group_id, event, created_at, path)
-         values ('entity-1', 'visitor', 'pageview', '2026-01-01T12:00:00Z', '/included'),
-                ('entity-1', 'visitor', 'pageview', '2026-01-01T13:00:00Z', '/excluded'),
-                ('entity-1', 'visitor', 'pageview', '2026-01-01T14:00:00Z', '/included')",
+        "insert into events (entity_id, visitor_group_id, event, created_at, path, properties, referrer)
+         values ('entity-1', 'visitor', 'pageview', '2026-01-01T12:00:00Z', '/included', null, null),
+                ('entity-1', 'visitor', 'pageview', '2026-01-01T13:00:00Z', '/excluded', null, 'Unknown'),
+                ('entity-1', 'visitor', 'pageview', '2026-01-01T14:00:00Z', '/included', null, null),
+                ('entity-1', 'visitor', 'signup', '2026-01-01T15:00:00Z', '/included', map(['plan'], ['pro']), null),
+                ('entity-1', 'visitor', 'download', '2026-01-01T16:00:00Z', '/excluded', null, null)",
         [],
     )?;
-    let args = json!({"project_id":"private-project","ranges":[{"start":"2026-01-01T00:00:00Z","end":"2026-01-02T00:00:00Z"}],
+    let args = json!({"project_id":"private-project","ranges":[{"start":"2026-01-01","end":"2026-01-02"}],
         "filters":[{"dimension":"path","filterType":"equal","value":"/included"}],"interval":"hour","metric":"views","dimension":"path"});
-    for (name, path) in [("get_stats", "stats"), ("get_timeseries", "timeseries"), ("get_breakdown", "breakdowns")] {
+    for (name, path) in [
+        ("get_stats", "stats"),
+        ("get_timeseries", "timeseries"),
+        ("get_breakdown", "breakdowns"),
+        ("get_custom_events", "custom-events"),
+    ] {
         let expected =
             client.post(&format!("/api/internal/projects/private-project/reports/{path}"), args.clone()).await;
         expected.assert_status_success();
@@ -118,7 +125,21 @@ async fn tools_follow_current_account_access() -> Result<()> {
         let body = response.json::<Value>();
         let data = &body["result"]["structuredContent"];
         if name == "get_stats" {
-            assert_eq!(data["reports"][0]["range"], args["ranges"][0]);
+            assert_eq!(
+                data["reports"][0]["range"],
+                json!({"start":"2026-01-01T00:00:00Z","end":"2026-01-02T00:00:00Z"})
+            );
+        }
+        if name == "get_custom_events" {
+            assert_eq!(data["reports"][0]["rows"], json!([{"name":"signup","completions":1,"uniques":1}]));
+            let mut props = args.clone();
+            props["event"] = data["reports"][0]["rows"][0]["name"].clone();
+            props["dimension"] = json!("property");
+            let keys = tool(&client, "/mcp", token, "get_breakdown", props.clone()).await.json::<Value>();
+            assert_eq!(keys["result"]["structuredContent"]["reports"][0][0]["dimensionValue"], "plan");
+            props["propertyKey"] = json!("plan");
+            let values = tool(&client, "/mcp", token, "get_breakdown", props).await.json::<Value>();
+            assert_eq!(values["result"]["structuredContent"]["reports"][0][0]["dimensionValue"], "pro");
         }
         assert_eq!(*data, expected.json::<Value>());
     }
@@ -133,6 +154,34 @@ async fn tools_follow_current_account_access() -> Result<()> {
     assert_eq!(*data, expected.json::<Value>());
     assert_eq!(data["reports"][0].as_array().unwrap().len(), 1);
     assert_eq!(data["reports"][0][0]["dimensionValue"], "/included");
+    assert_eq!(data["truncated"], json!([true]));
+    assert!(!data.as_object().unwrap().contains_key("resolvedRanges"));
+
+    let mut referrers = limited.clone();
+    referrers["dimension"] = json!("referrer");
+    referrers["limit"] = json!(2);
+    let result = tool(&client, "/mcp", token, "get_breakdown", referrers.clone()).await.json::<Value>();
+    let data = &result["result"]["structuredContent"];
+    assert_eq!(data["truncated"], json!([false]));
+    let rows = data["reports"][0].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["dimensionValue"], Value::Null);
+    assert_eq!(rows[0]["displayName"], "Unknown");
+    assert_eq!(rows[0]["value"].as_f64(), Some(2.0));
+    assert_eq!(rows[1]["dimensionValue"], "Unknown");
+    referrers["filters"] = json!([{"dimension":"referrer","filterType":"is_null"}]);
+    let result = tool(&client, "/mcp", token, "get_stats", referrers).await.json::<Value>();
+    assert_eq!(result["result"]["structuredContent"]["reports"][0]["totalViews"].as_f64(), rows[0]["value"].as_f64());
+
+    let mut comparison = limited.clone();
+    comparison["ranges"].as_array_mut().unwrap().push(json!({
+        "start": "2026-01-01T13:00:00Z",
+        "end": "2026-01-01T14:00:00Z",
+    }));
+    let result = tool(&client, "/mcp", token, "get_breakdown", comparison).await.json::<Value>();
+    let data = &result["result"]["structuredContent"];
+    assert_eq!(data["reports"][0].as_array().unwrap().len(), 2);
+    assert_eq!(data["truncated"], json!([false, false]));
 
     limited["limit"] = json!(2);
     let expected = client.post(path, limited.clone()).await;
@@ -152,6 +201,15 @@ async fn tools_follow_current_account_access() -> Result<()> {
     let response = tool(&client, "/mcp", token, "get_breakdown", invalid_filter).await.json::<Value>();
     assert_eq!(response["result"]["content"][0]["text"], "Invalid report input");
 
+    for (field, invalid) in [("start", "2026-02-30"), ("end", "2026-01-02T00:00:00")] {
+        let mut invalid_range = args.clone();
+        invalid_range["ranges"][0][field] = json!(invalid);
+        let response = tool(&client, "/mcp", token, "get_stats", invalid_range).await.json::<Value>();
+        let message = response["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(message.starts_with(&format!("Invalid range {field}.")), "{message}");
+        assert!(message.contains("YYYY-MM-DD") && message.contains("RFC 3339"), "{message}");
+    }
+
     let mut display = app.project_settings.get("private-project")?;
     display.dimension_display_overrides.insert("path".into(), DisplayOverride::Hide);
     app.project_settings.update(&display)?;
@@ -169,6 +227,12 @@ async fn tools_follow_current_account_access() -> Result<()> {
     let response = client.post("/api/internal/projects/private-project/reports/stats", too_long).await;
     response.assert_status(StatusCode::BAD_REQUEST);
     assert_eq!(response.json::<Value>()["error"], "report_range_too_long");
+    app.projects.patch(&project.id, None, Some(ProjectVisibility::Private), None, None)?;
+    let denied =
+        tool(&client, "/mcp", token, "get_custom_events", json!({"project_id": project.id, "ranges": ["today"]}))
+            .await
+            .json::<Value>();
+    assert_eq!(denied["result"]["isError"], true);
     app.users.patch("user", Some(UserRole::Admin), Some(&[]))?;
     assert_eq!(projects(tool(&client, "/mcp", token, "list_projects", json!({})).await), 2);
     app.users.delete("user")?;
@@ -224,25 +288,30 @@ async fn report_presets_share_range_resolution() -> Result<()> {
         "ranges": [{"start": "first_event", "end": start.to_string()}, "all_time", "last_7_days"],
         "interval": "day", "metric": "views", "dimension": "path", "filters": [],
     });
-    for (name, path) in [("get_timeseries", "timeseries"), ("get_breakdown", "breakdowns")] {
+    for (name, path) in
+        [("get_timeseries", "timeseries"), ("get_breakdown", "breakdowns"), ("get_custom_events", "custom-events")]
+    {
         let expected =
             client.post(&format!("/api/internal/projects/public-project/reports/{path}"), reports.clone()).await;
         expected.assert_status_success();
         let response = tool(&client, "/mcp", token, name, reports.clone()).await.json::<Value>();
         let expected = expected.json::<Value>();
         for data in [&expected, &response["result"]["structuredContent"]] {
+            assert!(data["resolvedRanges"][0].is_null());
+            assert_eq!(data["resolvedRanges"][1]["start"], start.to_string());
+            assert!(data["resolvedRanges"][2]["end"].as_str().is_some());
             let ranges = data["reports"].as_array().unwrap();
             assert_eq!(ranges.len(), 3);
+            if name == "get_custom_events" {
+                assert_eq!(ranges[0], json!({"rows":[],"truncated":false}));
+                continue;
+            }
             assert_eq!(ranges[0], json!([]));
             for rows in &ranges[1..] {
                 assert_eq!(rows.as_array().unwrap().iter().map(|row| row["value"].as_f64().unwrap()).sum::<f64>(), 2.0);
             }
         }
     }
-    let custom = client.post("/api/internal/projects/public-project/reports/custom-events", reports).await;
-    custom.assert_status_success();
-    assert_eq!(custom.json::<Value>()["reports"][0], json!({"rows":[],"truncated":false}));
-
     let dashboard = client.post(path, all_time.clone()).await;
     dashboard.assert_status_success();
     let dashboard = dashboard.json::<Value>();
@@ -251,6 +320,23 @@ async fn report_presets_share_range_resolution() -> Result<()> {
     args["project_id"] = json!("public-project");
     let result = tool(&client, "/mcp", token, "get_stats", args).await.json::<Value>();
     assert_eq!(result["result"]["structuredContent"], dashboard);
+
+    let args = json!({
+        "project_id": "public-project",
+        "timezone": "Europe/Berlin",
+        "ranges": [
+            "yesterday",
+            {"start": "-1d", "end": "today"},
+            {"start": "-2d", "end": "-1d"},
+            {"start": (start - SignedDuration::from_hours(1)).to_string(), "end": "first_event"},
+        ],
+    });
+    let result = tool(&client, "/mcp", token, "get_stats", args).await.json::<Value>();
+    let reports = &result["result"]["structuredContent"]["reports"];
+    assert!(reports[0]["range"]["start"].is_string());
+    assert_eq!(reports[0], reports[1]);
+    assert_eq!(reports[2]["range"]["end"], reports[1]["range"]["start"]);
+    assert_eq!(reports[3]["range"]["end"], start.to_string());
 
     conn.execute(
         "insert into events (entity_id, visitor_group_id, event, created_at)
@@ -347,10 +433,13 @@ async fn stateless_discovery_under_base_path() -> Result<()> {
         ("get_stats", "reports"),
         ("get_timeseries", "reports"),
         ("get_breakdown", "reports"),
+        ("get_custom_events", "reports"),
     ] {
         let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
         assert_eq!(tool["outputSchema"]["type"], "object");
         assert_eq!(tool["outputSchema"]["properties"][property]["type"], "array");
+        assert!(tool["inputSchema"].get("$defs").is_none());
+        assert!(tool["outputSchema"].get("$defs").is_none());
     }
     let unauth = tool(&client, path, "liw_invalid", "list_projects", json!({})).await;
     unauth.assert_status(StatusCode::UNAUTHORIZED);
@@ -388,7 +477,7 @@ async fn modern_mcp_uses_per_request_metadata() -> Result<()> {
         .post_with_headers("/mcp", request("tools/list", version), headers("tools/list", version))
         .await
         .json::<Value>();
-    assert_eq!(response["result"]["tools"].as_array().unwrap().len(), 4);
+    assert_eq!(response["result"]["tools"].as_array().unwrap().len(), 5);
     assert_eq!(response["result"]["ttlMs"], 300_000);
     assert_eq!(response["result"]["cacheScope"], "public");
 

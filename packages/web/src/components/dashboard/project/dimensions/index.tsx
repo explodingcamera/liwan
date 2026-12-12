@@ -177,7 +177,7 @@ export const DimensionTable = (props: DimensionProps) => {
 			<div className={styles.dimensionTable} aria-busy={isLoading} inert={failed}>
 				<ReportOverlay loading={isLoading} delayed={!!data} />
 				{pageRows?.map((d) => (
-					<DimensionRow key={d.dimensionValue} {...props} row={d} biggest={biggest} />
+					<DimensionRow key={JSON.stringify(d.dimensionValue)} {...props} row={d} biggest={biggest} />
 				))}
 				{!isLoading && !error && pageRows?.length === 0 && (
 					<div className={styles.dimensionEmpty}>No data available</div>
@@ -233,7 +233,9 @@ const renderUtmDimensionLabel = (value: DimensionTableRow, onSelect?: () => void
 	</>
 );
 
-const renderUrlDimensionLabel = ({ dimensionValue }: DimensionTableRow, onSelect?: () => void) => {
+type KnownDimensionRow = DimensionTableRow & { dimensionValue: string };
+
+const renderUrlDimensionLabel = ({ dimensionValue }: KnownDimensionRow, onSelect?: () => void) => {
 	const url = tryParseUrl(dimensionValue);
 	const path = formatPath(url) || "(unknown page)";
 
@@ -263,7 +265,7 @@ const screenWidthIcons = new Map([
 	["lg", LaptopIcon],
 ]);
 
-const dimensionLabels: Record<Dimension, (value: DimensionTableRow, onSelect?: () => void) => React.ReactNode> = {
+const dimensionLabels: Record<Dimension, (value: KnownDimensionRow, onSelect?: () => void) => React.ReactNode> = {
 	utm_campaign: renderUtmDimensionLabel,
 	utm_content: renderUtmDimensionLabel,
 	utm_medium: renderUtmDimensionLabel,
@@ -413,8 +415,14 @@ export const DimensionRow = ({
 			metric={query.metric}
 			selected={isSelected(query, dimension, row.dimensionValue, propertyKey)}
 		>
-			{dimensionLabels[dimension](row, onSelect && (() => onSelect(row)))}
-			{onOpen && (
+			{row.dimensionValue == null ? (
+				<DimensionValueButton onSelect={onSelect && (() => onSelect(row))}>
+					{row.displayName ?? "Unknown"}
+				</DimensionValueButton>
+			) : (
+				dimensionLabels[dimension]({ ...row, dimensionValue: row.dimensionValue }, onSelect && (() => onSelect(row)))
+			)}
+			{onOpen && row.dimensionValue != null && (
 				<button
 					type="button"
 					className={styles.openButton}
@@ -470,7 +478,7 @@ export const DimensionValueBar = ({
 export const isSelected = (
 	query: Pick<ProjectQuery, "filters">,
 	dimension: Dimension,
-	value: string,
+	value: string | null | undefined,
 	propertyKey?: string,
 ) => {
 	// in the property key list, a key is active while any filter uses it

@@ -77,7 +77,13 @@ const ReportTableLoading = () => (
 	</>
 );
 
-export const getDimensionFilter = (dimension: Dimension, value: string, propertyKey?: string): DimensionFilter => {
+export const getDimensionFilter = (
+	dimension: Dimension,
+	value: string | null | undefined,
+	propertyKey?: string,
+): DimensionFilter => {
+	if (value == null) return { dimension, key: propertyKey, filterType: "is_null" };
+
 	if (dimension === "property") return { dimension, key: propertyKey, filterType: "equal", value };
 
 	if (dimension === "city")
@@ -93,12 +99,6 @@ export const getDimensionFilter = (dimension: Dimension, value: string, property
 		return {
 			dimension: "mobile",
 			filterType: value === "true" ? "is_true" : "is_false",
-		};
-
-	if (value === "Unknown")
-		return {
-			dimension,
-			filterType: "is_null",
 		};
 
 	return {

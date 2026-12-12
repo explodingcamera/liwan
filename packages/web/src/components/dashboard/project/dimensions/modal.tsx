@@ -25,7 +25,9 @@ export const DetailsModal = ({ report, ...props }: DimensionProps & { report: Re
 			data={data}
 			isLoading={isLoading}
 			error={error}
-			renderRow={(row) => <DimensionRow key={row.dimensionValue} {...props} row={row} biggest={biggest} />}
+			renderRow={(row) => (
+				<DimensionRow key={JSON.stringify(row.dimensionValue)} {...props} row={row} biggest={biggest} />
+			)}
 			trigger={
 				<button type="button" className={cls(styles.showMore, (data?.length ?? 0) === 0 && styles.showMoreHidden)}>
 					<ZoomInIcon size={16} />

@@ -58,7 +58,7 @@ pub(super) struct RpcResponse<'a> {
 #[derive(Serialize)]
 #[serde(rename_all = "lowercase")]
 enum RpcBody {
-    Result(RpcSuccess),
+    Result(Box<RpcSuccess>),
     Error { code: i32, message: &'static str },
 }
 
@@ -304,7 +304,7 @@ fn prefers_sse(accept: &str) -> Option<bool> {
 impl RpcResponse<'_> {
     /// Build a success response with metadata shared across protocol versions.
     pub(super) fn success(id: &RpcId, result: RpcResult) -> RpcResponse<'_> {
-        RpcResponse { jsonrpc: RpcVersion::V2, id: Some(id), body: RpcBody::Result(RpcSuccess::new(result)) }
+        RpcResponse { jsonrpc: RpcVersion::V2, id: Some(id), body: RpcBody::Result(Box::new(RpcSuccess::new(result))) }
     }
 }
 
@@ -313,7 +313,9 @@ impl Protocol {
     pub(super) fn server_info(self, max_range_days: i64) -> RpcResult {
         let capabilities = Capabilities { tools: Map::new() };
         let instructions = format!(
-            "Liwan provides read-only aggregate web analytics. Use list_projects if the project ID is unknown. Unlisted projects may require a known ID. Each report range, including presets, is limited to {max_range_days} days.",
+            "Liwan provides read-only reports for ranges up to {max_range_days} days. Start with list_projects. A project can cover several websites, so check an fqdn breakdown before filtering to one site. Projects can share tracking sources (entities), so summing their totals can double-count events.\n\n\
+             Use get_custom_events to find event names and a property breakdown to inspect their properties. Use get_stats for whole-range visitor counts because groups can appear in multiple rows or time buckets. Unknown referrers don't establish direct traffic. Pageviews alone don't establish conversions or journeys.\n\n\
+             Data collection: https://liwan.dev/collected-data/. Metrics and dimensions: https://liwan.dev/reference/metrics/.",
         );
         match self {
             Self::Legacy => RpcResult::Initialize(InitializeResult {

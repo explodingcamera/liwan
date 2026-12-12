@@ -2,6 +2,7 @@ mod breakdowns;
 mod custom_events;
 mod execution;
 mod project;
+mod ranges;
 mod shared;
 mod stats;
 mod timeseries;
@@ -15,7 +16,7 @@ pub(crate) use project::{
 
 /// DuckDB report queries for callers that already manage their own connection and access checks.
 pub mod queries {
-    pub use super::breakdowns::breakdowns_report;
+    pub use super::breakdowns::{BreakdownTable, breakdowns_report};
     pub use super::custom_events::{CustomEventsReport, custom_events_report};
     pub use super::stats::{CurrentVisitorPage, earliest_event, online_users, online_users_by_page, overall_stats};
     pub use super::timeseries::{build_timeseries_buckets, timeseries_report};
@@ -54,8 +55,8 @@ fn validate_filters(filters: &[DimensionFilter], limits: &LimitsConfig) -> Resul
     }
     for filter in filters {
         match (filter.dimension, filter.filter_type, filter.value.is_some()) {
-            (Dimension::Mobile, FilterType::IsTrue | FilterType::IsFalse, false) => {}
-            (Dimension::Mobile, _, _) => bail!("Mobile filters must use a boolean check without a value"),
+            (Dimension::Mobile, FilterType::IsTrue | FilterType::IsFalse | FilterType::IsNull, false) => {}
+            (Dimension::Mobile, _, _) => bail!("Mobile filters must use is_true, is_false, or is_null without a value"),
             (_, FilterType::IsNull, false)
             | (_, FilterType::Equal | FilterType::Contains | FilterType::StartsWith | FilterType::EndsWith, true) => {}
             _ => bail!("Invalid filter type or value"),
@@ -110,7 +111,7 @@ impl Display for DateRange {
 pub enum Metric {
     /// Total events matching the selected event name, which defaults to pageview.
     Views,
-    /// Distinct visitor groups. Groups reset daily, so repeat visits across days can count again.
+    /// Distinct visitor groups, not unique people. Counts across rows or time buckets are not additive.
     UniqueVisitors,
     /// Fraction from 0 to 1 of sessions with one pageview.
     BounceRate,
@@ -154,15 +155,15 @@ pub enum TimeseriesInterval {
 #[derive(Debug, Serialize, Deserialize, JsonSchema, Clone, Copy, Hash, Eq, PartialEq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum Dimension {
-    /// Full tracked URL
+    /// Tracked hostname and path. Use for page reports to keep hostnames separate.
     Url,
     /// First URL in a session
     UrlEntry,
     /// Last URL in a session
     UrlExit,
-    /// Tracked hostname
+    /// Recorded hostname. Use to discover websites within a project before filtering to one.
     Fqdn,
-    /// Tracked path
+    /// Tracked path without the hostname. Identical paths across hostnames are grouped together.
     Path,
     /// Referrer domain
     Referrer,
@@ -261,8 +262,8 @@ pub struct TimeseriesPoint {
 /// Graph report points ordered by bucket start
 pub type Timeseries = Vec<TimeseriesPoint>;
 
-/// Dimension values mapped to their metric value, or `None` for missing data or insufficient samples.
-pub type ReportTable = BTreeMap<String, Option<f64>>;
+/// Dimension values mapped to their metric value. A missing key represents an unrecorded dimension.
+pub type ReportTable = BTreeMap<Option<String>, Option<f64>>;
 
 /// Overall metric summary for a report range
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, Default)]
@@ -279,6 +280,8 @@ pub struct ReportStats {
 }
 
 /// Filters are combined with AND. Use the raw breakdown `dimensionValue`, such as `AU` for Australia.
+/// For `city`, use the city name without the country prefix. For `mobile`, use a boolean check.
+/// For a null dimension value, use `is_null` and omit `value`.
 /// Example: `{"dimension":"property","key":"logged_in","filterType":"equal","value":"true"}`.
 #[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Hash, Eq, PartialEq, PartialOrd, Ord)]
 #[serde(rename_all = "camelCase")]

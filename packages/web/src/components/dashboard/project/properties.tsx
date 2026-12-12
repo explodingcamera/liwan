@@ -46,12 +46,11 @@ export const PropertiesCard = ({
 				propertyKey={propertyKey}
 				query={query}
 				onBack={propertyKey ? closeKey : undefined}
-				onOpen={propertyKey ? undefined : (value) => setPropertyKey(value.dimensionValue)}
-				onSelect={(value) =>
-					propertyKey
-						? onSelect(getDimensionFilter("property", value.dimensionValue, propertyKey))
-						: toggleKey(value.dimensionValue)
-				}
+				onOpen={propertyKey ? undefined : (value) => setPropertyKey(value.dimensionValue ?? undefined)}
+				onSelect={(value) => {
+					if (propertyKey) onSelect(getDimensionFilter("property", value.dimensionValue, propertyKey));
+					else if (value.dimensionValue != null) toggleKey(value.dimensionValue);
+				}}
 			/>
 		</article>
 	);

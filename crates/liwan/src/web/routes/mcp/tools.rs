@@ -1,8 +1,8 @@
 use axum::Json;
 use axum::response::{IntoResponse, Response};
 use http::{HeaderMap, StatusCode, header};
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use schemars::{JsonSchema, generate::SchemaSettings};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 use std::sync::LazyLock;
 
@@ -12,7 +12,7 @@ use crate::app::models::{Access, AccessPermission, ProjectAccess, User};
 use crate::web::RouterState;
 use crate::web::auth::Principal;
 use crate::web::routes::oauth::challenge;
-use crate::web::webext::{ApiErrorDetails, ApiResult, AxumErrExt};
+use crate::web::webext::{ApiError, ApiErrorDetails, ApiResult, AxumErrExt};
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -21,6 +21,7 @@ enum Tool {
     GetStats,
     GetTimeseries,
     GetBreakdown,
+    GetCustomEvents,
 }
 
 #[derive(Deserialize)]
@@ -71,6 +72,12 @@ struct ProjectReport<T> {
     project_id: String,
     #[serde(flatten)]
     report: T,
+}
+
+impl<T: DeserializeOwned> ProjectReport<T> {
+    fn parse(arguments: Value) -> ApiResult<Self> {
+        serde_json::from_value(arguments).map_err(|error| ApiError::new(StatusCode::BAD_REQUEST, error))
+    }
 }
 
 #[derive(JsonSchema)]
@@ -129,12 +136,13 @@ impl ToolDefinition {
         let security = ToolSecurity {
             security_schemes: [SecurityScheme { r#type: "oauth2", scopes: [AccessPermission::ProjectRead] }],
         };
+        let schema = SchemaSettings::default().with(|settings| settings.inline_subschemas = true);
         Self {
             name,
             title,
             description,
-            input_schema: schemars::schema_for!(Input),
-            output_schema: schemars::schema_for!(Output),
+            input_schema: schema.clone().into_generator().into_root_schema_for::<Input>(),
+            output_schema: schema.into_generator().into_root_schema_for::<Output>(),
             annotations: ToolAnnotations { read_only_hint: true, destructive_hint: false, open_world_hint: false },
             security,
             meta: security,
@@ -143,27 +151,32 @@ impl ToolDefinition {
 }
 
 /// Available read-only analytics tools.
-pub(super) static TOOL_CATALOG: LazyLock<[ToolDefinition; 4]> = LazyLock::new(|| {
+pub(super) static TOOL_CATALOG: LazyLock<[ToolDefinition; 5]> = LazyLock::new(|| {
     [
         ToolDefinition::new::<ListProjects, ProjectList>(
             Tool::ListProjects,
             "List projects",
-            "Find a project's ID by display name. Returns all discoverable projects sorted by ID.",
+            "Find project IDs by display name. Returns discoverable projects sorted by ID.",
         ),
         ToolDefinition::new::<ProjectReport<reports::StatsRequest>, reports::StatsResponse>(
             Tool::GetStats,
             "Get traffic totals",
-            "Get totals for date ranges or a preset. To compare a week with one 30 days earlier, shift both endpoints back 30 days and send both ranges. Use one range for a whole-period visitor count.",
+            "Get totals for one or more date ranges. Presets: today, yesterday, last_7_days, last_30_days, last_90_days, this_week, last_week, this_month, last_month, this_year, last_year, all_time. Use calendar boundaries such as {\"start\":\"-30d\",\"end\":\"today\"} for complete days in the requested timezone. Use one range for a whole-period visitor count.",
         ),
         ToolDefinition::new::<ProjectReport<reports::TimeseriesRequest>, reports::TimeseriesResponse>(
             Tool::GetTimeseries,
             "Get traffic over time",
-            "Group a metric into hourly, daily, weekly, or monthly buckets for date ranges or presets.",
+            "Group a metric into time buckets. Visitor groups rotate daily on the server's schedule and can span report buckets. Use get_stats for whole-range visitor counts. Zero can represent an unmeasured duration or bounce rate.",
         ),
         ToolDefinition::new::<ProjectReport<reports::BreakdownRequest>, reports::BreakdownResponse>(
             Tool::GetBreakdown,
             "Get a traffic breakdown",
-            "Break down a metric by one dimension for date ranges or presets. Use path for pages or fqdn for hostnames. For properties, omit propertyKey to find keys or supply one to list its values.",
+            "Use url for pages and fqdn for hostnames. Path groups identical paths across hostnames. Use property to list keys for the selected event, date range, and filters. Set propertyKey to list its values. Multi-range results align rows by dimension value. Sort the chosen range by value to rank it. Null means unavailable, not zero.",
+        ),
+        ToolDefinition::new::<ProjectReport<reports::CustomEventsRequest>, reports::CustomEventsResponse>(
+            Tool::GetCustomEvents,
+            "List custom events",
+            "Discover custom event names and counts for a project over date ranges or presets. Excludes pageviews. Pass a returned name as event in other reports, including property breakdowns.",
         ),
     ]
 });
@@ -187,20 +200,23 @@ async fn call(app: &RouterState, request: ToolCall, grant: Access, user: User) -
             serde_json::to_value(ProjectList { projects })
         }
         Tool::GetStats => {
-            let req: ProjectReport<_> = serde_json::from_value(args).http_status(StatusCode::BAD_REQUEST)?;
+            let req = ProjectReport::parse(args)?;
             serde_json::to_value(reports::stats(app, req.project_id, access, req.report).await?)
         }
         Tool::GetTimeseries => {
-            let req: ProjectReport<_> = serde_json::from_value(args).http_status(StatusCode::BAD_REQUEST)?;
+            let req = ProjectReport::parse(args)?;
             serde_json::to_value(reports::timeseries(app, req.project_id, access, req.report).await?)
         }
         Tool::GetBreakdown => {
-            let req: ProjectReport<reports::BreakdownRequest> =
-                serde_json::from_value(args).http_status(StatusCode::BAD_REQUEST)?;
+            let req = ProjectReport::<reports::BreakdownRequest>::parse(args)?;
             let metric = req.report.metric;
             let mut breakdown = reports::breakdown(app, req.project_id, access, req.report).await?;
             breakdown.rank_single_range(metric);
             serde_json::to_value(breakdown)
+        }
+        Tool::GetCustomEvents => {
+            let req = ProjectReport::parse(args)?;
+            serde_json::to_value(reports::custom_events(app, req.project_id, access, req.report).await?)
         }
     };
     result.http_status(StatusCode::INTERNAL_SERVER_ERROR)

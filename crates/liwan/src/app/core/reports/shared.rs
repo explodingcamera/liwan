@@ -92,9 +92,9 @@ pub(super) fn build_filter_clause(filters: &[DimensionFilter]) -> Result<(String
 			};
 
 			if filter.dimension == Dimension::Mobile
-				&& !(filter.filter_type == FilterType::IsFalse || filter.filter_type == FilterType::IsTrue)
+				&& !matches!(filter.filter_type, FilterType::IsFalse | FilterType::IsTrue | FilterType::IsNull)
 			{
-				bail!("Invalid filter type for boolean dimension");
+					bail!("Invalid filter type for boolean dimension");
 			}
 
 			if filter.dimension != Dimension::Mobile
