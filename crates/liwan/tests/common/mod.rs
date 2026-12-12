@@ -54,6 +54,21 @@ impl TestClient {
         self.post_with_headers(path, body, vec![]).await
     }
 
+    pub async fn post_form(&self, path: &str, fields: &[(&str, &str)]) -> TestResponse {
+        let body = url::form_urlencoded::Serializer::new(String::new()).extend_pairs(fields.iter().copied()).finish();
+        self.post_raw(path, "application/x-www-form-urlencoded", body).await
+    }
+
+    pub async fn post_raw(&self, path: &str, content_type: &str, body: impl Into<Body>) -> TestResponse {
+        let request = Request::post(path)
+            .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 0))))
+            .header(header::CONTENT_TYPE, content_type)
+            .body(body.into())
+            .unwrap();
+        let (parts, body) = self.router.clone().oneshot(request).await.unwrap().into_parts();
+        TestResponse(Response::from_parts(parts, to_bytes(body, usize::MAX).await.unwrap()))
+    }
+
     pub async fn post_with_headers(&self, path: &str, body: Value, headers: Vec<(String, String)>) -> TestResponse {
         self.request(Method::POST, path, Some(body), headers).await
     }

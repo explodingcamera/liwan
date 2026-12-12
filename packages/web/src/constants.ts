@@ -3,6 +3,7 @@ import type { NormalizeOAS, OASModel } from "fets";
 import type dashboardspec from "./api/dashboard";
 
 export type DashboardSpec = NormalizeOAS<typeof dashboardspec>;
+export type ConsentPrompt = OASModel<DashboardSpec, "ConsentPrompt">;
 export type ReportRange = OASModel<DashboardSpec, "ReportRange">;
 export type Metric = OASModel<DashboardSpec, "Metric">;
 export type GraphInterval = OASModel<DashboardSpec, "TimeseriesInterval">;

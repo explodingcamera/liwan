@@ -20,7 +20,7 @@ pub struct CustomEventRow {
 }
 
 /// Custom events visible in a project report.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Default, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CustomEventsReport {
     pub rows: Vec<CustomEventRow>,
@@ -35,8 +35,7 @@ pub fn custom_events_report(
     filters: &[DimensionFilter],
     limit: usize,
 ) -> Result<Vec<CustomEventsReport>> {
-    let mut reports: Vec<_> =
-        ranges.iter().map(|_| CustomEventsReport { rows: Vec::new(), truncated: false }).collect();
+    let mut reports: Vec<_> = ranges.iter().map(|_| CustomEventsReport::default()).collect();
     if entities.is_empty() || ranges.is_empty() {
         return Ok(reports);
     }

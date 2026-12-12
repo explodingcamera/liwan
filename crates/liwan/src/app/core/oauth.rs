@@ -5,13 +5,14 @@ use url::Url;
 
 use super::LiwanUsers;
 use crate::app::SqlitePool;
-use crate::app::models::{AccessScope, Project};
+use crate::app::models::{Access, AccessPermission, AccessScope, Project, User};
 use crate::utils::hash::session_token;
 use crate::utils::validate::can_enumerate_project;
 
 const ACCESS_TOKEN_PREFIX: &str = "liw_s_";
 const REFRESH_TOKEN_PREFIX: &str = "liw_r_";
 pub(crate) const ACCESS_TOKEN_SECONDS: i64 = 900;
+const CONNECTION_DURATION_SECONDS: i64 = 30 * 24 * 60 * 60;
 
 /// Stores OAuth grants for MCP.
 #[derive(Clone)]
@@ -47,6 +48,12 @@ pub(crate) enum TokenGrant {
 pub(crate) struct OAuthTokens {
     pub access_token: String,
     pub refresh_token: String,
+}
+
+/// Scope and current owner of an authenticated connection.
+pub(crate) struct OAuthAccess {
+    pub access: Access,
+    pub owner: User,
 }
 
 /// An active connection without token secrets.
@@ -152,8 +159,8 @@ impl LiwanOAuth {
         Ok(Some(ConsentDecision { redirect_uri, state, code }))
     }
 
-    /// Consume a code or rotate a refresh token in a single update.
-    pub(crate) fn exchange(&self, client_id: &str, grant: TokenGrant) -> Result<Option<OAuthTokens>> {
+    /// Consume a code or rotate a refresh token, optionally extending the connection.
+    pub(crate) fn exchange(&self, client_id: &str, grant: TokenGrant, renew: bool) -> Result<Option<OAuthTokens>> {
         if !self.allows_client(client_id) {
             return Ok(None);
         }
@@ -165,7 +172,7 @@ impl LiwanOAuth {
         let changed = match grant {
             TokenGrant::Code { code, redirect_uri, challenge } => conn.execute(
                 "update oauth_connections
-                 set access_hash = ?, refresh_hash = ?, access_expires = unixepoch()+?, expires = unixepoch()+2592000,
+                  set access_hash = ?, refresh_hash = ?, access_expires = unixepoch()+?, expires = unixepoch()+?,
                      code_hash = null, challenge = null, redirect_uri = null, state = null
                  where code_hash = ? and client_id = ? and resource = ? and redirect_uri = ? and challenge = ?
                      and expires > unixepoch()",
@@ -173,6 +180,7 @@ impl LiwanOAuth {
                     access_hash,
                     refresh_hash,
                     ACCESS_TOKEN_SECONDS,
+                    CONNECTION_DURATION_SECONDS,
                     hash(&code),
                     client_id,
                     self.resource(),
@@ -181,12 +189,73 @@ impl LiwanOAuth {
                 ],
             )?,
             TokenGrant::Refresh(token) => conn.execute(
-                "update oauth_connections set access_hash = ?, refresh_hash = ?, access_expires = unixepoch()+?
+                "update oauth_connections
+                 set access_hash = ?, refresh_hash = ?, access_expires = unixepoch()+?,
+                     expires = case when ? then unixepoch()+? else expires end
                  where refresh_hash = ? and client_id = ? and resource = ? and expires > unixepoch()",
-                params![access_hash, refresh_hash, ACCESS_TOKEN_SECONDS, hash(&token), client_id, self.resource()],
+                params![
+                    access_hash,
+                    refresh_hash,
+                    ACCESS_TOKEN_SECONDS,
+                    renew,
+                    CONNECTION_DURATION_SECONDS,
+                    hash(&token),
+                    client_id,
+                    self.resource()
+                ],
             )?,
         };
         Ok((changed == 1).then_some(OAuthTokens { access_token, refresh_token }))
+    }
+
+    /// Verify the token and load current permissions in one transaction.
+    pub(crate) fn authenticate(&self, token: &str, audience: &str) -> Result<Option<OAuthAccess>> {
+        if audience != self.resource() {
+            return Ok(None);
+        }
+        let mut conn = self.pool.get()?;
+        let tx = conn.transaction()?;
+        let grant = tx
+            .query_row(
+                "select c.id, u.username, u.role, c.projects, c.client_id,
+                        c.last_used is null or c.last_used < unixepoch()-60
+             from oauth_connections c join users u on u.username = c.username
+             where access_hash = ? and resource = ? and permission = 'project:read' and client_id is not null
+                 and expires > unixepoch() and access_expires > unixepoch()",
+                params![hash(token), audience],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get::<_, String>(3)?,
+                        row.get::<_, String>(4)?,
+                        row.get::<_, bool>(5)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let Some((id, username, role, projects, client_id, update_activity)) = grant else { return Ok(None) };
+        if !self.allows_client(&client_id) {
+            return Ok(None);
+        }
+        let owner = LiwanUsers::resolve_access(&tx, username, role)?;
+        let access = Access {
+            projects: serde_json::from_str(&projects)?,
+            permissions: [AccessPermission::ProjectRead].into(),
+            ..Default::default()
+        };
+        tx.commit()?;
+        if update_activity
+            && let Err(error) = conn.execute(
+                "update oauth_connections set last_used = unixepoch()
+                 where id = ? and (last_used is null or last_used < unixepoch()-60)",
+                [&id],
+            )
+        {
+            tracing::warn!(%error, "Failed to record OAuth connection activity");
+        }
+        Ok(Some(OAuthAccess { access, owner }))
     }
 
     /// List active connections without exposing token hashes.

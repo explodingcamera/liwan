@@ -10,7 +10,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { LoadingSpinner } from "@/components/ui/loading";
 import { Table } from "@/components/ui/table";
 import { createToast } from "@/components/ui/toast";
-import { appPath } from "@/config";
+import { appPath, runtimeConfig } from "@/config";
 import { invalidateUsers, useMe } from "@/hooks/api";
 import { getUsername } from "@/utils";
 import {
@@ -21,10 +21,12 @@ import {
 	SettingsPanel,
 	SettingsTabs,
 } from "../form";
+import { AccountConnections } from "./connections";
 
 const accountTabs = [
 	{ value: "general", label: "General" },
 	{ value: "sessions", label: "Sessions" },
+	{ value: "connections", label: "Connections" },
 ] as const;
 
 const sessionsKey = ["account-sessions"];
@@ -87,6 +89,12 @@ const AccountSessions = () => {
 						]
 					: []),
 				{
+					id: "expiresAt",
+					header: "Expires",
+					nowrap: true,
+					render: ({ expiresAt }) => <time dateTime={expiresAt}>{sessionDate.format(new Date(expiresAt))}</time>,
+				},
+				{
 					id: "action",
 					nowrap: true,
 					render: ({ id, current }) =>
@@ -117,6 +125,7 @@ export const MyAccount = () => {
 
 	const { username: queriedUsername, displayName, hasPassword, isLoading, isLoadingError, error, refetch } = useMe();
 	const username = queriedUsername ?? getUsername();
+	const tabs = accountTabs.filter(({ value }) => value !== "connections" || runtimeConfig?.mcp);
 
 	const profile = useMutation({
 		mutationFn: (displayName: string) => api["/api/internal/me"].patch({ json: { displayName } }),
@@ -170,7 +179,7 @@ export const MyAccount = () => {
 	return (
 		<>
 			<SettingsHeader title="My Account" />
-			<SettingsTabs value={tab} onValueChange={setTab} tabs={accountTabs}>
+			<SettingsTabs value={tab} onValueChange={setTab} tabs={tabs}>
 				<SettingsPanel value="general">
 					<CopyableSettingsField label="Username" value={username} />
 					<form
@@ -266,6 +275,9 @@ export const MyAccount = () => {
 					</div>
 				</SettingsPanel>
 				<SettingsPanel value="sessions">{tab === "sessions" && <AccountSessions />}</SettingsPanel>
+				{runtimeConfig?.mcp && (
+					<SettingsPanel value="connections">{tab === "connections" && <AccountConnections />}</SettingsPanel>
+				)}
 			</SettingsTabs>
 		</>
 	);

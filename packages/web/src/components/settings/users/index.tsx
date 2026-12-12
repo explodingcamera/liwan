@@ -7,7 +7,7 @@ import { LoadingSpinner } from "@/components/ui/loading";
 import type { Column } from "@/components/ui/table";
 import { Table } from "@/components/ui/table";
 import { createToast } from "@/components/ui/toast";
-import { appPath } from "@/config";
+import { appPath, runtimeConfig } from "@/config";
 import { invalidateTeams, invalidateUsers, useTeams, useUsers } from "@/hooks/api";
 import { getUsername } from "@/utils";
 import { DeleteDialog } from "../dialogs";
@@ -85,6 +85,11 @@ const UserSettingsContent = ({ username }: { username: string }) => {
 	});
 
 	const isSelf = getUsername() === username;
+	const { mutate: revokeConnections, isPending: revokingConnections } = useMutation({
+		mutationFn: api["/api/internal/users/{username}/connections"].delete,
+		onSuccess: () => createToast("Connections revoked", "success"),
+		onError: (error) => createToast(error.message, "error"),
+	});
 	const { mutate: revokeSessions, isPending: revoking } = useMutation({
 		mutationFn: api["/api/internal/users/{username}/sessions"].delete,
 		onSuccess: () => {
@@ -150,6 +155,22 @@ const UserSettingsContent = ({ username }: { username: string }) => {
 					onAdd={(tag) => updateTeams([...selectedTeams, tag])}
 					onDelete={(index) => updateTeams(selectedTeams.filter((_, i) => i !== index))}
 				/>
+				{runtimeConfig?.mcp && (
+					<div className={styles.dangerZone}>
+						<div>
+							<strong>Revoke connections</strong>
+							<p>Disconnect all MCP clients for this account.</p>
+						</div>
+						<button
+							type="button"
+							className="button-secondary"
+							disabled={revokingConnections}
+							onClick={() => revokeConnections({ params: { username: user.username } })}
+						>
+							Revoke connections
+						</button>
+					</div>
+				)}
 				<div className={styles.dangerZone}>
 					<div>
 						<strong>Revoke sessions</strong>

@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use super::users::LiwanUsers;
 use crate::app::{SqlitePool, models};
 use anyhow::Result;
@@ -13,6 +15,7 @@ pub struct LiwanSessions {
 pub(crate) struct ActiveSession {
     pub token: String,
     pub last_used_at: Option<Timestamp>,
+    pub expires_at: Timestamp,
     pub country: Option<String>,
     pub city: Option<String>,
     pub device: Option<String>,
@@ -46,6 +49,15 @@ impl LiwanSessions {
     /// Get the user associated with a session ID, if the session is still valid
     /// Returns `None` if the session is expired
     pub fn get(&self, session_id: &str) -> Result<Option<models::User>> {
+        Ok(self.get_with_renewal(session_id, None)?.map(|(user, _)| user))
+    }
+
+    /// Look up an active session and optionally renew its expiration.
+    pub(crate) fn get_with_renewal(
+        &self,
+        session_id: &str,
+        duration: Option<Duration>,
+    ) -> Result<Option<(models::User, bool)>> {
         let conn = self.pool.get()?;
         let now = Timestamp::now();
 
@@ -67,14 +79,25 @@ impl LiwanSessions {
             tracing::warn!(%error, "Failed to record session activity");
         }
 
-        LiwanUsers::resolve_access(&conn, username, role).map(Some)
+        let user = LiwanUsers::resolve_access(&conn, username, role)?;
+        let renewed = if let Some(duration) = duration {
+            let expires_at = now + duration;
+            conn.execute(
+                "update sessions set expires_at = ?1
+                 where id = ?2 and expires_at collate timestamp > ?3 and expires_at collate timestamp <= ?4",
+                (expires_at, session_id, now, expires_at - SignedDuration::from_mins(5)),
+            )? > 0
+        } else {
+            false
+        };
+        Ok(Some((user, renewed)))
     }
 
     /// List a user's active sessions, with the current session first.
     pub(crate) fn list_active(&self, username: &str, current_id: &str) -> Result<Vec<ActiveSession>> {
         let conn = self.pool.get()?;
         let mut stmt = conn.prepare_cached(
-            "select id, last_used_at, country, city, device, id = ?1 as is_current from sessions
+            "select id, last_used_at, country, city, device, id = ?1 as is_current, expires_at from sessions
              where lower(username) = lower(?2) and expires_at collate timestamp > ?3
              order by is_current desc, last_used_at collate timestamp desc, expires_at collate timestamp desc, id",
         )?;
@@ -86,6 +109,7 @@ impl LiwanSessions {
                 city: row.get(3)?,
                 device: row.get(4)?,
                 current: row.get(5)?,
+                expires_at: row.get(6)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

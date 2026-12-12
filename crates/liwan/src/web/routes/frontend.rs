@@ -65,6 +65,7 @@ fn cache_control(path: &str, is_html: bool) -> &'static str {
 struct HtmlConfig {
     base_url: String,
     disable_favicons: bool,
+    mcp: bool,
 }
 
 /// Dynamic routes are exported with a placeholder segment, e.g. `p/{id}` is served from `p/project`.
@@ -92,6 +93,12 @@ pub(in crate::web) async fn serve(
     if path.is_empty() {
         path = "index.html".to_string();
     }
+    if matches!(path.as_str(), "oauth/authorize" | "oauth/authorize/index.html")
+        && (!state.config.mcp.enabled || orig_uri.path() != state.config.path("/oauth/authorize"))
+    {
+        return Err(StatusCode::NOT_FOUND);
+    }
+
     if req.method() != http::Method::GET {
         return Err(StatusCode::METHOD_NOT_ALLOWED);
     }
@@ -135,6 +142,7 @@ pub(in crate::web) async fn serve(
         let config = HtmlConfig {
             base_url: state.config.base_url.clone(),
             disable_favicons: state.config.disable_favicons,
+            mcp: state.config.mcp.enabled,
         };
         let config_json = serde_json::to_string(&config).map_err(|err| {
             tracing::error!("failed to serialize HTML config: {err}");

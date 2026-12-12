@@ -1,7 +1,13 @@
+use std::sync::{Arc, OnceLock};
+
 use aide::OperationInput;
 use axum::{
     extract::{Request, State},
-    http::{HeaderMap, StatusCode, header::USER_AGENT, request::Parts},
+    http::{
+        HeaderMap, StatusCode,
+        header::{SET_COOKIE, USER_AGENT},
+        request::Parts,
+    },
     middleware::Next,
     response::{IntoResponse, Response},
 };
@@ -84,6 +90,29 @@ fn logout_response(app: &Liwan) -> Response {
     (clear_session(app), ApiError::from(StatusCode::UNAUTHORIZED)).into_response()
 }
 
+type SessionRenewal = Arc<OnceLock<CookieJar>>;
+
+/// Forward renewed cookies unless the handler already wrote a cookie of the same name.
+pub(crate) async fn renew_session_cookies(mut request: Request, next: Next) -> Response {
+    let renewal = SessionRenewal::default();
+    request.extensions_mut().insert(renewal.clone());
+    let mut response = next.run(request).await;
+    if let Some(cookies) = renewal.get() {
+        for value in cookies.clone().into_response().headers().get_all(SET_COOKIE) {
+            if let Some(end) = value.as_bytes().iter().position(|byte| *byte == b'=')
+                && !response
+                    .headers()
+                    .get_all(SET_COOKIE)
+                    .iter()
+                    .any(|existing| existing.as_bytes().starts_with(&value.as_bytes()[..=end]))
+            {
+                response.headers_mut().append(SET_COOKIE, value.clone());
+            }
+        }
+    }
+    response
+}
+
 /// Require same-origin browser requests for session mutations.
 pub(in crate::web) async fn protect_mutations(
     State(app): State<RouterState>,
@@ -149,12 +178,28 @@ impl axum::extract::FromRequestParts<RouterState> for MaybeAuth {
         let MaybeSessionId(Some(session_id)) = MaybeSessionId::from_request_parts(parts, state).await? else {
             return Ok(MaybeAuth(None));
         };
-        let sessions = state.sessions.clone();
-        let user = tokio::task::spawn_blocking(move || sessions.get(&session_id))
-            .await
-            .map_err(|_| logout_response(&state.app))?
-            .map_err(|_| logout_response(&state.app))?
-            .ok_or_else(|| logout_response(&state.app))?;
+        let app = state.app.clone();
+        let renewal = parts.extensions.get::<SessionRenewal>().cloned();
+        let user = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
+            let duration = renewal.as_ref().map(|_| app.config.session_duration());
+            let Some((user, renewed)) = app.sessions.get_with_renewal(&session_id, duration)? else {
+                return Ok(None);
+            };
+            if renewed && let Some(renewal) = renewal {
+                let mut session = session_cookie(&app);
+                session.set_value(session_id);
+                let mut cookies = CookieJar::new().add(session);
+                if let Ok((display_name, _)) = app.users.account_details(&user.username) {
+                    cookies = cookies.add(profile_cookie(&app, &user.username, &display_name));
+                }
+                let _ = renewal.set(cookies);
+            }
+            Ok(Some(user))
+        })
+        .await
+        .map_err(|_| logout_response(&state.app))?
+        .map_err(|_| logout_response(&state.app))?
+        .ok_or_else(|| logout_response(&state.app))?;
         Ok(MaybeAuth(Some(user)))
     }
 }

@@ -560,10 +560,11 @@ pub struct User {
     pub access: Access,
 }
 
-/// Project access for anonymous and signed-in readers.
+/// Project access for anonymous, account, and explicitly scoped readers.
 pub(crate) enum ProjectAccess {
     Anonymous,
     Account(User),
+    Scoped { access: Access, owner: User },
 }
 
 impl ProjectAccess {
@@ -577,6 +578,9 @@ impl ProjectAccess {
         match self {
             Self::Anonymous => visible(project, None),
             Self::Account(user) => visible(project, Some(user)),
+            Self::Scoped { access, owner } => {
+                access.can_access_project(&project.id, AccessPermission::ProjectRead) && visible(project, Some(owner))
+            }
         }
     }
 }

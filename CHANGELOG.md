@@ -18,6 +18,11 @@ Since this is not a library, this changelog focuses on the changes that are rele
 
 ## [Unreleased]
 
+### Features
+
+- Added optional MCP server (can be enabled via `mcp.enabled` / `LIWAN_MCP_ENABLED`)
+- Added `session_auto_renew` to automatically extend MCP connections and browser sessions.
+
 ### Bug Fixes
 
 - Removed the dashboard world map's lens effect to address rendering issues in Safari.

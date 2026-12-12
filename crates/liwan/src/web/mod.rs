@@ -202,7 +202,7 @@ pub fn router(app: Arc<Liwan>, queues: EventQueues) -> Result<(axum::Router<()>,
         settings_update: Arc::new(tokio::sync::Mutex::new(())),
     };
     let csrf = axum::middleware::from_fn_with_state(state.clone(), auth::session::protect_mutations);
-    // Generate the OAuth client types before the connection flow is mounted.
+    // Include OAuth consent routes in the client spec even when MCP is disabled.
     let consent =
         ApiRouter::new().nest("/api/internal", routes::internal::oauth::router(&app.config)).route_layer(csrf);
     let router = ApiRouter::new()
@@ -213,7 +213,14 @@ pub fn router(app: Arc<Liwan>, queues: EventQueues) -> Result<(axum::Router<()>,
         .finish_api(&mut frontend)
         .merge(public_router)
         .with_state(state.clone());
-    let _ = consent.finish_api(&mut frontend);
+    let consent = consent.finish_api(&mut frontend);
+    let router = if app.config.mcp.enabled {
+        router.merge(
+            routes::mcp::router().merge(routes::oauth::router(&app.config)).merge(consent).with_state(state.clone()),
+        )
+    } else {
+        router
+    };
 
     let base_path = app.config.base_path();
     let router = if base_path.is_empty() {
@@ -233,6 +240,11 @@ pub fn router(app: Arc<Liwan>, queues: EventQueues) -> Result<(axum::Router<()>,
         });
         axum::Router::new().nest(base_path, router).route(base_path, redirect).route(&slash_path, root)
     };
+    let router = if app.config.mcp.enabled {
+        router.merge(routes::oauth::metadata_routes(&app.config).with_state(state.clone()))
+    } else {
+        router
+    };
     let router = router
         .layer(RequestBodyDeadlineLayer::new(Duration::from_secs(30)))
         .layer(axum::middleware::from_fn_with_state(state.clone(), webext::normalize_api_errors))
@@ -248,6 +260,11 @@ pub fn router(app: Arc<Liwan>, queues: EventQueues) -> Result<(axum::Router<()>,
         }))
         .layer(axum::middleware::from_fn_with_state(state.clone(), warn_untrusted_proxy_headers));
 
+    let router = if app.config.session_auto_renew {
+        router.layer(axum::middleware::from_fn(auth::session::renew_session_cookies))
+    } else {
+        router
+    };
     Ok((router, ApiSpecs { public, frontend }))
 }
 

@@ -92,7 +92,7 @@ impl Liwan {
             settings: LiwanSettings::try_new(conn_app.clone())?,
             project_settings: LiwanProjectSettings::new(conn_app.clone()),
             users: LiwanUsers::new(conn_app.clone()),
-            oauth: LiwanOAuth::new(conn_app, config.public_url("/mcp")?, None),
+            oauth: LiwanOAuth::new(conn_app, config.public_url("/mcp")?, config.mcp.allowed_client_ids.clone()),
 
             events_pool: conn_events,
             report_permits: Arc::new(tokio::sync::Semaphore::new(config.limits.report_max_concurrency)),

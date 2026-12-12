@@ -1,0 +1,10 @@
+{
+  "mcp": {
+    "servers": {
+      "liwan-dev": {
+        "type": "remote",
+        "url": "http://localhost:9042/mcp"
+      }
+    }
+  }
+}

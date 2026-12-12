@@ -27,11 +27,15 @@ pub struct Config {
     pub head_html: OneOrMany<String>,
     pub data_dir: String,
 
-    /// Maximum lifetime of a dashboard login, without renewal.
+    /// Dashboard session lifetime, or idle timeout when renewal is enabled.
     pub session_duration: Span,
+    /// Renew browser sessions on authenticated requests and MCP connections on token refresh. Defaults to false.
+    pub session_auto_renew: bool,
     pub geoip: GeoIpConfig,
     pub duckdb: DuckdbConfig,
     pub limits: LimitsConfig,
+    /// Read-only analytics over MCP.
+    pub mcp: McpConfig,
 
     /// Client IP header names or provider presets.
     /// Presets: `cloudflare`, `fastly`, `fly`, `cloudfront`, and `akamai`.
@@ -62,9 +66,11 @@ impl Default for Config {
             head_html: Default::default(),
             data_dir,
             session_duration: 14.days(),
+            session_auto_renew: false,
             geoip: Default::default(),
             duckdb: Default::default(),
             limits: Default::default(),
+            mcp: Default::default(),
             trusted_headers: vec![ClientIpHeaderSource::Header("x-forwarded-for".to_string())].into(),
             trusted_proxies: vec![
                 TrustedProxy::Cidr("127.0.0.1/8".parse().expect("valid default trusted proxy")),
@@ -74,6 +80,16 @@ impl Default for Config {
             visitor_group_rotation_hour: 4,
         }
     }
+}
+
+/// MCP access settings.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct McpConfig {
+    /// Enable MCP. Defaults to false.
+    pub enabled: bool,
+    /// Exact OAuth client IDs. Omit to allow any valid client, or set an empty list to allow none.
+    pub allowed_client_ids: Option<Vec<String>>,
 }
 
 /// A link or HTML shown in the dashboard footer.
@@ -250,6 +266,15 @@ impl Config {
             bail!("Invalid base URL: path must not contain dot segments or require URL normalization");
         }
         if base_url.scheme() != "https" {
+            let loopback = match base_url.host() {
+                Some(url::Host::Domain(host)) => host == "localhost",
+                Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+                Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+                None => false,
+            };
+            if config.mcp.enabled && !loopback {
+                bail!("MCP requires an HTTPS base URL outside localhost");
+            }
             tracing::warn!("Base URL is not using HTTPS");
         }
         if config.listen.is_some() && config.port.is_some() {
@@ -323,6 +348,9 @@ fn map_env_key(key: &str) -> Option<String> {
     let key = key.strip_prefix("LIWAN_")?.to_ascii_lowercase();
     if key == "geoip_headers" {
         return Some("geoip.headers".to_string());
+    }
+    if key == "mcp_enabled" {
+        return Some("mcp.enabled".to_string());
     }
     const NESTED_PREFIXES: &[(&str, &str)] =
         &[("maxmind_", "geoip.maxmind_"), ("duckdb_", "duckdb."), ("limits_", "limits.")];
@@ -401,6 +429,42 @@ mod test {
         assert_eq!(config.duckdb.threads, Some(NonZeroU16::new(4).unwrap()));
         assert_eq!(config.limits.report_max_concurrency, 6);
         assert_eq!(config.limits.report_timeout_seconds, 45);
+    }
+
+    #[test]
+    fn mcp_defaults_and_environment_opt_in() {
+        let (_dir, path) = temp_config("liwan.toml", "");
+        let config = Config::load(Some(path.clone()), std::iter::empty::<(&str, &str)>()).unwrap();
+        assert!(!config.mcp.enabled);
+        assert_eq!(config.mcp.allowed_client_ids, None);
+
+        let config = Config::load(Some(path), [("LIWAN_MCP_ENABLED", "true")]).unwrap();
+        assert!(config.mcp.enabled);
+        assert_eq!(config.mcp.allowed_client_ids, None);
+    }
+
+    #[test]
+    fn mcp_requires_https_except_on_loopback() {
+        let enabled = ("LIWAN_MCP_ENABLED", "true");
+        assert!(Config::load(None, [enabled, ("LIWAN_BASE_URL", "http://analytics.example.com")]).is_err());
+        for base_url in ["https://analytics.example.com", "http://localhost:9042", "http://[::1]:9042"] {
+            assert!(Config::load(None, [enabled, ("LIWAN_BASE_URL", base_url)]).is_ok(), "{base_url}");
+        }
+    }
+
+    #[test]
+    fn mcp_file_settings() {
+        for clients in [vec![], vec!["https://example.com/client.json"]] {
+            let toml = format!("[mcp]\nenabled = true\nallowed_client_ids = {clients:?}");
+            let (_dir, path) = temp_config("liwan.toml", &toml);
+            let config = Config::load(Some(path.clone()), std::iter::empty::<(&str, &str)>()).unwrap();
+            assert!(config.mcp.enabled);
+            assert_eq!(config.mcp.allowed_client_ids.unwrap(), clients);
+
+            let config = Config::load(Some(path), [("LIWAN_MCP_ENABLED", "false")]).unwrap();
+            assert!(!config.mcp.enabled);
+            assert_eq!(config.mcp.allowed_client_ids.unwrap(), clients);
+        }
     }
 
     #[test]

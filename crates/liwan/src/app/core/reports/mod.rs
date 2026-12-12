@@ -31,27 +31,12 @@ use std::fmt::{Debug, Display};
 pub use crate::app::models::FilterType;
 use crate::config::LimitsConfig;
 
-/// Validate a report's date ranges and filters.
-fn validate_report_inputs(
-    ranges: &[DateRange],
-    filters: &[DimensionFilter],
-    limits: &LimitsConfig,
-) -> Result<(), ReportError> {
-    validate_ranges(ranges, limits)?;
-    validate_filters(filters, limits).map_err(ReportError::InvalidInput)
-}
-
-fn validate_ranges(ranges: &[DateRange], limits: &LimitsConfig) -> Result<(), ReportError> {
-    if ranges.is_empty() || ranges.len() > 4 {
-        return Err(ReportError::Invalid("Reports require between 1 and 4 ranges"));
+fn validate_range(range: &DateRange, limits: &LimitsConfig) -> Result<(), ReportError> {
+    if range.start >= range.end {
+        return Err(ReportError::Invalid("Report range must end after it starts"));
     }
-    for range in ranges {
-        if range.start >= range.end {
-            return Err(ReportError::Invalid("Report range must end after it starts"));
-        }
-        if range.duration() > SignedDuration::from_secs(limits.report_max_range_days.saturating_mul(86_400)) {
-            return Err(ReportError::RangeTooLong { max_range_days: limits.report_max_range_days });
-        }
+    if range.duration() > SignedDuration::from_secs(limits.report_max_range_days.saturating_mul(86_400)) {
+        return Err(ReportError::RangeTooLong { max_range_days: limits.report_max_range_days });
     }
     Ok(())
 }
@@ -341,20 +326,14 @@ mod tests {
     #[test]
     fn request_limits_accept_large_normal_reports() {
         let limits = LimitsConfig::default();
-        assert!(
-            validate_report_inputs(
-                &[range(limits.report_max_range_days)],
-                &vec![filter(Some("x".into())); limits.report_max_filters],
-                &limits,
-            )
-            .is_ok()
-        );
+        assert!(validate_range(&range(limits.report_max_range_days), &limits).is_ok());
+        assert!(validate_filters(&vec![filter(Some("x".into())); limits.report_max_filters], &limits).is_ok());
     }
 
     #[test]
     fn request_limits_reject_excessive_inputs() {
         let limits = LimitsConfig::default();
-        assert!(validate_report_inputs(&[range(limits.report_max_range_days + 1)], &[], &limits).is_err());
+        assert!(validate_range(&range(limits.report_max_range_days + 1), &limits).is_err());
         assert!(validate_filters(&vec![filter(None); limits.report_max_filters + 1], &limits).is_err());
         assert!(
             validate_filters(&[filter(Some("x".repeat(limits.report_max_filter_value_bytes + 1)))], &limits).is_err()

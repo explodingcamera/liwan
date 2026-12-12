@@ -1,6 +1,7 @@
 type RuntimeConfig = {
 	baseUrl: string;
 	disableFavicons: boolean;
+	mcp: boolean;
 };
 
 const readConfig = (): RuntimeConfig | undefined => {
@@ -11,14 +12,15 @@ const readConfig = (): RuntimeConfig | undefined => {
 
 	try {
 		const config = JSON.parse(text) as Partial<RuntimeConfig>;
-		if (typeof config.baseUrl === "string" && typeof config.disableFavicons === "boolean") {
-			return { baseUrl: config.baseUrl, disableFavicons: config.disableFavicons };
-		}
+		if (typeof config.baseUrl !== "string") return undefined;
+		return {
+			baseUrl: config.baseUrl,
+			disableFavicons: config.disableFavicons === true,
+			mcp: config.mcp === true,
+		};
 	} catch {
 		return undefined;
 	}
-
-	return undefined;
 };
 export const runtimeConfig = readConfig();
 

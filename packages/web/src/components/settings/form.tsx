@@ -157,8 +157,16 @@ export const SettingsField = ({
 	);
 };
 
-export const CopyableSettingsField = ({ label, value }: { label: string; value: string }) => (
-	<SettingsField label={label}>
+export const CopyableSettingsField = ({
+	label,
+	value,
+	description,
+}: {
+	label: string;
+	value: string;
+	description?: ReactNode;
+}) => (
+	<SettingsField label={label} description={description}>
 		<CopyableValue label={label} value={value} disabled />
 	</SettingsField>
 );

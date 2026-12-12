@@ -1,16 +1,19 @@
 base_url = "http://localhost:9042"  # Public URL, optionally with a path, e.g. https://example.com/liwan
 listen = 9042  # The port to listen on (http)
 
-## Disable favicon fetching from the DuckDuckGo API.
-# disable_favicons = false
-
 ## Folder to store the database in (Will be created if it doesn't exist)
 ## defaults to $HOME/.local/share/liwan/data on linux/macos
 ## defaults to ./liwan-data on other platforms
-# data_dir="./liwan-data"
+# data_dir = "./liwan-data"
 
-## Dashboard session lifetime (default: 14 days).
-# session_duration = "14d"
+## Dashboard session lifetime.
+session_duration = "14d"
+
+## Renew browser sessions on activity and MCP connections on token refresh.
+session_auto_renew = false
+
+## Disable favicon fetching from the DuckDuckGo API.
+disable_favicons = false
 
 ## Additional dashboard footer links. Include the base path in local URLs if configured.
 # footer_links = [{ label = "Privacy", url = "https://example.com/privacy" }, '<a href="/help">Help</a>']
@@ -21,74 +24,70 @@ listen = 9042  # The port to listen on (http)
 
 ## Trusted client IP headers (used in order), defaults to X-Forwarded-For.
 ## Presets: cloudflare, fastly, fly, cloudfront, akamai.
-## Provider presets can be combined with standard or custom headers.
-# trusted_headers = ["X-Forwarded-For"]
+trusted_headers = ["X-Forwarded-For"]
 
 ## Trusted reverse proxies (IP or CIDR), defaults to the IPv4 and IPv6 loopback ranges.
 ## Use "*" to trust all direct peers only when network access to liwan is restricted.
-# trusted_proxies = ["127.0.0.1/8", "::1/128"]
+trusted_proxies = ["127.0.0.1/8", "::1/128"]
 
 ## Hour of day, in the server's local timezone, when visitor grouping salts rotate.
-## Defaults to 4, meaning 4am local time.
-# visitor_group_rotation_hour=4
+visitor_group_rotation_hour = 4
 
 [geoip]  # GeoIp settings (Optional)
 ## MaxMind account ID and license key
 ## Required to automatically download the database and keep it up to date
-# maxmind_account_id="MY_ACCOUNT_ID"
-# maxmind_license_key="MY_LICENSE_KEY"
-# maxmind_edition="GeoLite2-City"
+# maxmind_account_id = "MY_ACCOUNT_ID"
+# maxmind_license_key = "MY_LICENSE_KEY"
+# maxmind_edition = "GeoLite2-City"
 
 ## If you don't want to automatically download the database, you can specify a path to a local file
 ## Otherwise, the database will be downloaded automatically and stored in the data_dir
-# maxmind_db_path="./GeoLite2-City.mmdb"
+# maxmind_db_path = "./GeoLite2-City.mmdb"
 
 ## Read location data supplied by a trusted proxy.
 ## Presets: akamai, cloudflare, cloudfront, netlify, vercel.
 ## Multiple presets and custom mappings are also supported, in priority order:
-# headers=["cloudflare", { country="X-Country", city="X-City" }]
-# headers="cloudflare"
+# headers = ["cloudflare", { country = "X-Country", city = "X-City" }]
+# headers = "cloudflare"
 
-[duckdb]  # Database settings
-## See https://liwan.dev/guides/duckdb for guidance
-# threads=2
-# memory_limit=2G
-## Time between periodic DuckDB checkpoints. Disabled by default. Use "0s" to disable.
-## Use fixed durations such as "5m" or "1h".
-# checkpoint_interval="5m"
-## Write-ahead log size that triggers an automatic checkpoint, independent of the interval.
-## If unset, DuckDB uses its default (16 MiB).
-# checkpoint_threshold="64MiB"
-## Use a dedicated, writable directory for DuckDB query spill files.
-## If unset, DuckDB uses a directory next to the event database.
-# temp_directory="/path/to/liwan-duckdb-tmp"
-## Maximum disk space DuckDB can use for query spill. If unset, DuckDB uses its default limit.
-# max_temp_directory_size="10GiB"
+[duckdb]
+## See https://liwan.dev/guides/duckdb/ for tuning and defaults.
 
-[limits]  # Resource limits
-## Maximum time a report may run before timing out.
-# report_timeout_seconds=30
+## Uses all available CPU cores unless you set a thread limit.
+# threads = 2
+## Cap the memory DuckDB can use.
+# memory_limit = "2GB"
 
-## Maximum number of reports running at once.
-# report_max_concurrency=8
+## Set a schedule for checkpoints, for example "5m". Use "0s" to disable it.
+# checkpoint_interval = "0s"
+## Trigger a checkpoint when the write-ahead log reaches this size.
+# checkpoint_threshold = "64MiB"
 
-## Maximum number of days in a requested report range.
-# report_max_range_days=3660
+## Large queries can write temporary files. Set a writable directory and an optional disk limit.
+# temp_directory = "/path/to/liwan-duckdb-tmp"
+# max_temp_directory_size = "10GiB"
 
-## Maximum number of values returned per dimension report.
-# report_max_dimension_results=1000
+[mcp]
+enabled = false
+## Optional list of client metadata URLs. An empty list blocks all clients.
+# allowed_client_ids = ["https://example.com/client.json"]
 
-## Minimum entry sessions for bounce rate in summary and dimension reports. Set to 0 to disable.
-# report_min_bounce_rate_sessions=10
+[limits]
+## See https://liwan.dev/reference/configuration/#report-limits for details.
 
-## Minimum measured pageviews for average time on site in summary and dimension reports. Set to 0 to disable.
-# report_min_avg_time_on_site_samples=5
+## Maximum time to wait for and run a report, and how many reports can run at once.
+report_timeout_seconds = 30
+report_max_concurrency = 8
 
-## Maximum number of time buckets returned by a graph report.
-# report_max_datapoints=2000
+## Limit the date range, breakdown values, and time buckets in each report.
+report_max_range_days = 3660
+report_max_dimension_results = 1000
+report_max_datapoints = 2000
 
-## Maximum number of filters per report request.
-# report_max_filters=20
+## Limit the number of filters and the size of each filter value in bytes.
+report_max_filters = 20
+report_max_filter_value_bytes = 2048
 
-## Maximum length of each filter value, in bytes.
-# report_max_filter_value_bytes=2048
+## Hide session metrics when there are too few samples. Set a minimum to 0 to turn it off.
+report_min_bounce_rate_sessions = 10
+report_min_avg_time_on_site_samples = 5

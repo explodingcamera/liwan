@@ -121,6 +121,7 @@ async fn update_profile(
 struct AccountSession {
     id: String,
     last_used_at: Option<String>,
+    expires_at: String,
     country: Option<String>,
     city: Option<String>,
     device: Option<String>,
@@ -143,6 +144,7 @@ async fn list_sessions(
             .map(|session| AccountSession {
                 id: blake3::hash(session.token.as_bytes()).to_hex().to_string(),
                 last_used_at: session.last_used_at.map(|time| time.to_string()),
+                expires_at: session.expires_at.to_string(),
                 country: session.country,
                 city: session.city,
                 device: session.device,
