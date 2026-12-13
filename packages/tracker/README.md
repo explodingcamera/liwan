@@ -23,7 +23,7 @@ pnpm add @liwan.dev/tracker
 
 ### Pageviews
 
-When the script is loaded directly in the browser, it will automatically send pageview events to the API endpoint specified in the `data-api` attribute (`data-api` is optional and defaults to the domain name the script is loaded from).
+When the script is loaded directly in the browser, it automatically sends pageview events. Set `data-api` to override the default endpoint, which is `api/event` relative to the script URL.
 
 ```html
 <script
@@ -34,7 +34,7 @@ When the script is loaded directly in the browser, it will automatically send pa
 ></script>
 ```
 
-Pageviews send a best-effort exit signal when the page becomes hidden. Set `data-exit="false"` to disable exit tracking.
+Pageviews send a best-effort exit signal when the page becomes hidden at least one second after the pageview starts. Set `data-exit="false"` to disable exit tracking.
 
 Set `window.liwanProperties` before loading the tracker to include properties on every pageview and custom event. You can update or delete keys later, and properties passed to `event()` take precedence.
 

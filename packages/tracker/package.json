@@ -6,7 +6,7 @@
 		"tracking",
 		"liwan"
 	],
-	"version": "1.8.0",
+	"version": "1.8.1",
 	"homepage": "https://liwan.dev",
 	"repository": {
 		"type": "git",
@@ -34,7 +34,7 @@
 		"tsdown": "^0.23.10",
 		"typescript": "^7.0.2"
 	},
-	"files": ["lib", "README.md"],
+	"files": ["lib", "README.md", "CHANGELOG.md"],
 	"exports": {
 		".": {
 			"types": "./lib/script.d.ts",

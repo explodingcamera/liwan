@@ -14,6 +14,19 @@ const mockFetch = (requests: unknown[]) => {
 	);
 };
 
+const mockBrowser = (values: Record<string, unknown>) => {
+	const globals = [...Object.keys(values), "window", "__liwan_loaded"];
+	const originalGlobals = globals.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
+	Object.assign(globalThis, values, { window: globalThis });
+	return () => {
+		for (const [index, name] of globals.entries()) {
+			const descriptor = originalGlobals[index];
+			if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+			else Reflect.deleteProperty(globalThis, name);
+		}
+	};
+};
+
 test("global properties apply to server-side events", async () => {
 	const requests: unknown[] = [];
 	const fetchMock = mockFetch(requests);
@@ -47,8 +60,6 @@ test("event transformer receives normalized pageviews and custom events", async 
 	const logs: string[] = [];
 	const listeners = new Map<string, () => void>();
 	const documentListeners = new Map<string, () => void>();
-	const globals = ["window", "document", "location", "localStorage", "screen", "addEventListener", "__liwan_loaded"];
-	const originalGlobals = globals.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
 	const document = {
 		referrer: "",
 		visibilityState: "visible",
@@ -60,8 +71,8 @@ test("event transformer receives normalized pageviews and custom events", async 
 	};
 	const fetchMock = mockFetch(requests);
 	const infoMock = spyOn(console, "info").mockImplementation((message: string) => logs.push(message));
-	Object.assign(globalThis, {
-		window: globalThis,
+	const time = spyOn(performance, "now").mockReturnValue(0);
+	const restoreBrowser = mockBrowser({
 		location: new URL("https://example.com/start"),
 		localStorage: { getItem: () => null },
 		document,
@@ -109,7 +120,14 @@ test("event transformer receives normalized pageviews and custom events", async 
 		Object.assign(globalThis, { location: new URL("https://example.com/next") });
 		listeners.get("popstate")?.();
 		expect(requests[3]).toMatchObject({ name: "pageview", properties: { plan: "pro", path: "/next" } });
-		await new Promise((resolve) => setTimeout(resolve, 0));
+		time.mockReturnValue(500);
+		document.visibilityState = "hidden";
+		documentListeners.get("visibilitychange")?.();
+		time.mockReturnValue(1500);
+		await Promise.resolve();
+		expect(requests).toHaveLength(4);
+		document.visibilityState = "visible";
+		documentListeners.get("visibilitychange")?.();
 		document.visibilityState = "hidden";
 		documentListeners.get("visibilitychange")?.();
 		expect(requests[4]).toMatchObject({ name: "pageview", url: "https://example.com/next", exit: true });
@@ -125,12 +143,39 @@ test("event transformer receives normalized pageviews and custom events", async 
 	} finally {
 		fetchMock.mockRestore();
 		infoMock.mockRestore();
+		time.mockRestore();
 		delete globalThis.liwanProperties;
 		delete globalThis.liwanTransformEvent;
-		for (const [index, name] of globals.entries()) {
-			const descriptor = originalGlobals[index];
-			if (descriptor) Object.defineProperty(globalThis, name, descriptor);
-			else Reflect.deleteProperty(globalThis, name);
-		}
+		restoreBrowser();
+	}
+});
+
+test("a bundled tracker waits for explicit pageview setup", async () => {
+	const requests: unknown[] = [];
+	const fetchMock = mockFetch(requests);
+	const restoreBrowser = mockBrowser({
+		location: new URL("https://example.com/"),
+		screen: { width: 1200 },
+		localStorage: { getItem: () => null },
+		document: {
+			querySelector: (selector: string) =>
+				selector.startsWith("script[src^=") && !selector.includes("[data-entity]")
+					? { src: "https://example.com/assets/index.js", getAttribute: () => null }
+					: null,
+			addEventListener: () => {},
+		},
+		addEventListener: () => {},
+	});
+
+	try {
+		const bundledScript = "../src/script.ts?bundled-test";
+		const { trackPageviews } = (await import(bundledScript)) as typeof import("../src/script");
+		expect(requests).toHaveLength(0);
+		trackPageviews({ endpoint: "https://analytics.example/api/event", entity: "example", exit: false });
+		expect(requests).toMatchObject([{ name: "pageview", entity_id: "example" }]);
+		expect(fetchMock).toHaveBeenCalledWith("https://analytics.example/api/event", expect.anything());
+	} finally {
+		fetchMock.mockRestore();
+		restoreBrowser();
 	}
 });

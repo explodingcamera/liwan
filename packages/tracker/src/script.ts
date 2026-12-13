@@ -80,13 +80,15 @@ let endpoint: string | null = null;
 let entity: string | null = null;
 let referrer: string | null = null;
 let defaultExit = true;
-let currentExit: { endpoint: string; payload: EventPayload } | null = null;
+let currentExit: { endpoint: string; payload: EventPayload; startedAt: number } | null = null;
 let exitListenerInstalled = false;
 let exitSentWhileHidden = false;
+let hiddenAt: number | undefined;
+const MIN_EXIT_AGE_MS = 1000;
 
 if (typeof document !== "undefined") {
 	scriptEl =
-		document.querySelector<HTMLScriptElement>(`script[src^="${import.meta.url}"]`) ??
+		document.querySelector<HTMLScriptElement>(`script[src^="${import.meta.url}"][data-entity]`) ??
 		document.querySelector<HTMLScriptElement>("script:not([src])[data-api][data-entity]");
 
 	endpoint = scriptEl?.getAttribute("data-api") || (scriptEl?.src && new URL("api/event", scriptEl.src).href) || null;
@@ -114,7 +116,13 @@ const post = (url: string, payload: unknown) =>
 	});
 
 const sendCurrentExit = () => {
-	if (noWindow || document.visibilityState !== "hidden" || !currentExit || exitSentWhileHidden) return;
+	if (
+		hiddenAt === undefined ||
+		!currentExit ||
+		exitSentWhileHidden ||
+		hiddenAt - currentExit.startedAt < MIN_EXIT_AGE_MS
+	)
+		return;
 	exitSentWhileHidden = true;
 
 	void post(currentExit.endpoint, { ...currentExit.payload, properties: undefined, exit: true }).catch(logError);
@@ -124,11 +132,15 @@ const installExitListener = () => {
 	if (exitListenerInstalled || noWindow) return;
 	exitListenerInstalled = true;
 
+	if (document.visibilityState === "hidden") hiddenAt = performance.now();
+
 	document.addEventListener("visibilitychange", () => {
 		if (document.visibilityState !== "hidden") {
+			hiddenAt = undefined;
 			exitSentWhileHidden = false;
 			return;
 		}
+		hiddenAt ??= performance.now();
 		sendCurrentExit();
 	});
 };
@@ -233,16 +245,18 @@ export async function event(name: string = "pageview", options?: EventOptions): 
 	if (globalThis.liwanTransformEvent) {
 		payload = globalThis.liwanTransformEvent(payload);
 	}
+	const trackExit = !noWindow && payload.name === "pageview" && (options?.exit ?? defaultExit);
+	const startedAt = performance.now();
+	if (trackExit) installExitListener();
 	const response = await post(endpoint_url, payload);
 
 	if (!response.ok) {
 		reject(`${response.status} ${response.statusText}`.trim());
 	}
 
-	if (!noWindow && payload.name === "pageview" && (options?.exit ?? defaultExit)) {
-		currentExit = { endpoint: endpoint_url, payload };
+	if (trackExit) {
+		currentExit = { endpoint: endpoint_url, payload, startedAt };
 		exitSentWhileHidden = false;
-		installExitListener();
 		sendCurrentExit();
 	} else if (!noWindow && (name === "pageview" || payload.name === "pageview")) {
 		currentExit = null;
