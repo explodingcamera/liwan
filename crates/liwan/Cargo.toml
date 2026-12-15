@@ -61,7 +61,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # web
 axum = { version = "0.8", default-features = false, features = ["form", "http1", "json", "original-uri", "query", "tokio"] }
 axum-extra = { version = "0.12", default-features = false, features = ["cookie"] }
-bottlecap-tower = { version = "0.2.0", features = ["axum"] }
+bottlecap-tower = { version = "0.2.1", features = ["axum"] }
 http = "1.6"
 ipnet = "2.12"
 oauth2 = { git = "https://github.com/explodingcamera-contrib/oauth2-rs", default-features = false }
@@ -82,7 +82,7 @@ url = "2.5"
 
 # database
 duckdb = { version = "1.20001", features = ["bundled", "r2d2"] }
-maxminddb = "0.33"
+maxminddb = "0.34"
 mimalloc = { version = "0.1" }
 r2d2 = { version = "0.8", default-features = false }
 refinery = { version = "0.10", default-features = false }
