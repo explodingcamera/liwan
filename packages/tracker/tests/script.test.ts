@@ -1,13 +1,18 @@
 import { expect, spyOn, test } from "bun:test";
 
-const mockFetch = (requests: unknown[]) => {
+const mockFetch = (
+	requests: unknown[],
+	respond: () => Response | Promise<Response> = () => new Response(null, { status: 200 }),
+) => {
 	const preconnect = globalThis.fetch.preconnect;
 	return spyOn(globalThis, "fetch").mockImplementation(
 		Object.assign(
 			async (_url: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
 				expect(init?.credentials).toBe("omit");
-				requests.push(JSON.parse(String(init?.body)));
-				return new Response(null, { status: 200 });
+				const payload = JSON.parse(String(init?.body));
+				expect(init?.priority).toBe(payload.exit ? undefined : "low");
+				requests.push(payload);
+				return respond();
 			},
 			{ preconnect },
 		),
@@ -146,6 +151,68 @@ test("event transformer receives normalized pageviews and custom events", async 
 		time.mockRestore();
 		delete globalThis.liwanProperties;
 		delete globalThis.liwanTransformEvent;
+		restoreBrowser();
+	}
+});
+
+test("only the latest acknowledged pageview can send an exit", async () => {
+	const requests: unknown[] = [];
+	const complete: Array<() => void> = [];
+	const fetchMock = mockFetch(
+		requests,
+		() => new Promise<Response>((resolve) => complete.push(() => resolve(new Response(null, { status: 200 })))),
+	);
+	const listeners = new Map<string, () => void>();
+	const document = {
+		visibilityState: "visible",
+		querySelector: () => null,
+		addEventListener: (name: string, listener: () => void) => listeners.set(name, listener),
+	};
+	const time = spyOn(performance, "now").mockReturnValue(0);
+	const restoreBrowser = mockBrowser({
+		document,
+		location: new URL("https://example.com/"),
+		localStorage: { getItem: () => null },
+		screen: { width: 1200 },
+	});
+
+	try {
+		const script = "../src/script.ts?exit-race";
+		const { event } = (await import(script)) as typeof import("../src/script");
+		const endpoint = "https://analytics.example/api/event";
+		const first = event("pageview", { endpoint, url: "/first" });
+		time.mockReturnValue(1500);
+		document.visibilityState = "hidden";
+		listeners.get("visibilitychange")?.();
+		expect(requests).toHaveLength(1);
+
+		document.visibilityState = "visible";
+		listeners.get("visibilitychange")?.();
+		const second = event("pageview", { endpoint, url: "/second" });
+		complete[1]();
+		await second;
+		complete[0]();
+		await first;
+		time.mockReturnValue(3000);
+		document.visibilityState = "hidden";
+		listeners.get("visibilitychange")?.();
+		expect(requests[2]).toMatchObject({ url: "https://example.com/second", exit: true });
+
+		document.visibilityState = "visible";
+		listeners.get("visibilitychange")?.();
+		const third = event("pageview", { endpoint, url: "/third" });
+		time.mockReturnValue(4500);
+		document.visibilityState = "hidden";
+		listeners.get("visibilitychange")?.();
+		expect(requests).toHaveLength(4);
+		complete[3]();
+		await third;
+		expect(requests[4]).toMatchObject({ url: "https://example.com/third", exit: true });
+		complete[2]();
+		complete[4]();
+	} finally {
+		fetchMock.mockRestore();
+		time.mockRestore();
 		restoreBrowser();
 	}
 });

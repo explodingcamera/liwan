@@ -80,7 +80,7 @@ let endpoint: string | null = null;
 let entity: string | null = null;
 let referrer: string | null = null;
 let defaultExit = true;
-let currentExit: { endpoint: string; payload: EventPayload; startedAt: number } | null = null;
+let currentExit: { endpoint: string; payload: EventPayload; startedAt: number; acknowledged: boolean } | null = null;
 let exitListenerInstalled = false;
 let exitSentWhileHidden = false;
 let hiddenAt: number | undefined;
@@ -106,19 +106,20 @@ const reject = (message: string) => {
 const logError = (error: unknown) => log(error instanceof Error ? error.message : String(error));
 
 // text/plain avoids preflight requests, keepalive lets the request finish while the page unloads
-const post = (url: string, payload: unknown) =>
+const post = (url: string, payload: EventPayload) =>
 	fetch(url, {
 		method: "POST",
 		credentials: "omit",
 		headers: { "Content-Type": "text/plain;charset=UTF-8" },
 		keepalive: true,
+		priority: payload.exit ? undefined : "low",
 		body: JSON.stringify(payload),
 	});
 
 const sendCurrentExit = () => {
 	if (
 		hiddenAt === undefined ||
-		!currentExit ||
+		!currentExit?.acknowledged ||
 		exitSentWhileHidden ||
 		hiddenAt - currentExit.startedAt < MIN_EXIT_AGE_MS
 	)
@@ -246,20 +247,23 @@ export async function event(name: string = "pageview", options?: EventOptions): 
 		payload = globalThis.liwanTransformEvent(payload);
 	}
 	const trackExit = !noWindow && payload.name === "pageview" && (options?.exit ?? defaultExit);
-	const startedAt = performance.now();
-	if (trackExit) installExitListener();
+	const exit = trackExit
+		? { endpoint: endpoint_url, payload, startedAt: performance.now(), acknowledged: false }
+		: null;
+	if (!noWindow && (name === "pageview" || payload.name === "pageview")) {
+		currentExit = exit;
+		exitSentWhileHidden = false;
+	}
+	if (exit) installExitListener();
 	const response = await post(endpoint_url, payload);
 
 	if (!response.ok) {
 		reject(`${response.status} ${response.statusText}`.trim());
 	}
 
-	if (trackExit) {
-		currentExit = { endpoint: endpoint_url, payload, startedAt };
-		exitSentWhileHidden = false;
+	if (exit && currentExit === exit) {
+		exit.acknowledged = true;
 		sendCurrentExit();
-	} else if (!noWindow && (name === "pageview" || payload.name === "pageview")) {
-		currentExit = null;
 	}
 }
 
