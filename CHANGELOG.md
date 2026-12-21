@@ -22,6 +22,7 @@ Since this is not a library, this changelog focuses on the changes that are rele
 
 - Added optional MCP server (can be enabled via `mcp.enabled` / `LIWAN_MCP_ENABLED`)
 - Added `session_auto_renew` to automatically extend MCP connections and browser sessions.
+- Added dashboard funnels for measuring conversion and drop-off, plus read-only funnel and journey reports through MCP.
 
 ### Bug Fixes
 

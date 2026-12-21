@@ -19,6 +19,9 @@ pub use external_auth::{
     LiwanExternalAuth,
 };
 pub use onboarding::LiwanOnboarding;
+pub(crate) use projects::FunnelDefinition;
+#[cfg(any(debug_assertions, test))]
+pub(super) use projects::FunnelStep;
 pub use projects::LiwanProjects;
 pub use sessions::LiwanSessions;
 pub use settings::{LiwanProjectSettings, LiwanSettings};

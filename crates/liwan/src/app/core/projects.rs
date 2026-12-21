@@ -1,4 +1,7 @@
 use anyhow::{Result, bail};
+use rusqlite::OptionalExtension;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
 use crate::app::{SqlitePool, models};
 use crate::utils::validate;
@@ -8,9 +11,115 @@ pub struct LiwanProjects {
     pool: SqlitePool,
 }
 
+/// A saved sequence of steps belonging to one project.
+#[derive(Serialize, JsonSchema)]
+pub(crate) struct Funnel {
+    pub id: i64,
+    #[serde(flatten)]
+    pub definition: FunnelDefinition,
+}
+
+/// Editable name and ordered steps of a funnel.
+#[derive(Deserialize, Serialize, JsonSchema)]
+pub(crate) struct FunnelDefinition {
+    #[schemars(length(min = 1, max = 100))]
+    pub name: String,
+    #[schemars(length(min = 2, max = 8))]
+    pub steps: Vec<FunnelStep>,
+}
+
+/// An exact match on a pageview path or custom event name.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(tag = "type", content = "value", rename_all = "snake_case")]
+pub(crate) enum FunnelStep {
+    Pageview(String),
+    Event(String),
+}
+
+impl FunnelDefinition {
+    /// Validate the funnel and trim whitespace from its display name.
+    pub(crate) fn validate(&mut self) -> Result<()> {
+        self.name = self.name.trim().to_owned();
+        if self.name.is_empty() || self.name.chars().count() > 100 {
+            bail!("Funnel names must be between 1 and 100 characters");
+        }
+        if !(2..=8).contains(&self.steps.len()) {
+            bail!("Funnels must have between 2 and 8 steps");
+        }
+        for step in &self.steps {
+            match step {
+                FunnelStep::Pageview(path) if path.starts_with('/') && path.len() <= 2048 => {}
+                FunnelStep::Event(name) if !name.trim().is_empty() && name.len() <= 255 && name != "pageview" => {}
+                FunnelStep::Pageview(_) => bail!("Page paths must start with / and be at most 2048 bytes"),
+                FunnelStep::Event(_) => bail!("Enter a custom event name of at most 255 bytes"),
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Funnel {
+    fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Self> {
+        let steps: String = row.get(2)?;
+        let steps = serde_json::from_str(&steps).map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(2, rusqlite::types::Type::Text, Box::new(error))
+        })?;
+        Ok(Self { id: row.get(0)?, definition: FunnelDefinition { name: row.get(1)?, steps } })
+    }
+}
+
 impl LiwanProjects {
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }
+    }
+
+    /// List saved funnels in creation order.
+    pub(crate) fn funnels(&self, project_id: &str) -> Result<Vec<Funnel>> {
+        let conn = self.pool.get()?;
+        let mut stmt =
+            conn.prepare_cached("select id, name, steps_json from project_funnels where project_id = ? order by id")?;
+        Ok(stmt.query_map([project_id], Funnel::from_row)?.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Load a single funnel within a project.
+    pub(crate) fn funnel(&self, project_id: &str, id: i64) -> Result<Option<Funnel>> {
+        let conn = self.pool.get()?;
+        Ok(conn
+            .query_row(
+                "select id, name, steps_json from project_funnels where project_id = ? and id = ?",
+                rusqlite::params![project_id, id],
+                Funnel::from_row,
+            )
+            .optional()?)
+    }
+
+    /// Save a new funnel if the project exists.
+    pub(crate) fn create_funnel(&self, project_id: &str, definition: &FunnelDefinition) -> Result<bool> {
+        let conn = self.pool.get()?;
+        let steps = serde_json::to_string(&definition.steps)?;
+        Ok(conn.execute(
+            "insert into project_funnels (project_id, name, steps_json) select id, ?2, ?3 from projects where id = ?1",
+            rusqlite::params![project_id, definition.name, steps],
+        )? != 0)
+    }
+
+    /// Update a saved funnel within its project.
+    pub(crate) fn update_funnel(&self, project_id: &str, id: i64, definition: &FunnelDefinition) -> Result<bool> {
+        let conn = self.pool.get()?;
+        let steps = serde_json::to_string(&definition.steps)?;
+        Ok(conn.execute(
+            "update project_funnels set name = ?, steps_json = ? where project_id = ? and id = ?",
+            rusqlite::params![definition.name, steps, project_id, id],
+        )? != 0)
+    }
+
+    /// Delete one funnel from its project.
+    pub(crate) fn delete_funnel(&self, project_id: &str, id: i64) -> Result<bool> {
+        let conn = self.pool.get()?;
+        Ok(conn.execute(
+            "delete from project_funnels where project_id = ? and id = ?",
+            rusqlite::params![project_id, id],
+        )? != 0)
     }
 
     /// Apply project metadata and membership changes in one transaction.

@@ -1,15 +1,18 @@
 use crate::app::core::reports::{
     self, BreakdownRequest, BreakdownResponse, CurrentVisitors, CustomEventsRequest, CustomEventsResponse,
-    StatsRequest, StatsResponse, TimeseriesRequest, TimeseriesResponse,
+    FunnelReport, FunnelReportRequest, StatsRequest, StatsResponse, TimeseriesRequest, TimeseriesResponse,
 };
 use crate::app::models::ProjectAccess;
 use crate::web::RouterState;
-use crate::web::webext::ApiResult;
+use crate::web::webext::{ApiResult, http_bail};
 use aide::axum::{ApiRouter, routing::*};
 use axum::Json;
 use axum::extract::{Path, Query, State};
+use http::StatusCode;
 use schemars::JsonSchema;
 use serde::Deserialize;
+
+use super::funnels::FunnelPath;
 
 pub(super) fn router() -> ApiRouter<RouterState> {
     ApiRouter::new()
@@ -18,6 +21,19 @@ pub(super) fn router() -> ApiRouter<RouterState> {
         .api_route("/projects/{project_id}/reports/stats", post(get_stats))
         .api_route("/projects/{project_id}/reports/breakdowns", post(get_breakdowns))
         .api_route("/projects/{project_id}/reports/custom-events", post(get_custom_events))
+        .api_route("/projects/{project_id}/reports/funnels/{funnel_id}", post(get_funnel_report))
+}
+
+async fn get_funnel_report(
+    app: State<RouterState>,
+    Path(path): Path<FunnelPath>,
+    access: ProjectAccess,
+    Json(req): Json<FunnelReportRequest>,
+) -> ApiResult<Json<FunnelReport>> {
+    let Some(report) = reports::funnel_report(&app, path.project_id, path.funnel_id, access, req).await? else {
+        http_bail!(StatusCode::NOT_FOUND, "Funnel not found");
+    };
+    Ok(Json(report))
 }
 
 async fn get_custom_events(

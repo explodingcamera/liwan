@@ -12,7 +12,7 @@ import { useCurrentVisitors, useDimension, useProject, useProjectGraph, useProje
 import { useMetric, useRange } from "@/hooks/persist";
 import { cls } from "@/utils";
 import { type Comparison, type ComparisonRange, getComparisonRange } from "./comparison";
-import { CustomEventsCard } from "./custom-events";
+import { EventsCard } from "./custom-events";
 import { DimensionDropdownCard, DimensionTabs, DimensionTabsCard, PageDimensionTabsCard } from "./dimensions";
 import { SelectFilters } from "./filter";
 import { LineGraph } from "./graph";
@@ -370,7 +370,7 @@ export const Project = () => {
 					{activeMetric && deviceDimensions.length > 0 && (
 						<DimensionDropdownCard dimensions={deviceDimensions} query={query} onSelect={onSelectDimRow} />
 					)}
-					<CustomEventsCard query={query} onSelectEvent={selectEvent} />
+					<EventsCard query={query} onSelectEvent={selectEvent} allTime={allTime} />
 					{activeMetric && !project.hiddenDimensions.includes("property") && (
 						<PropertiesCard query={query} onSelect={toggleFilter} setFilters={setFilters} />
 					)}

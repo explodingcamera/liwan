@@ -3,11 +3,15 @@ import styles from "./dimensions.module.css";
 import { useEffect, useState } from "react";
 import { Tabs } from "@base-ui/react/tabs";
 import {
+	AppWindowIcon,
 	ChevronRightIcon,
+	CircleHelpIcon,
+	EarthIcon,
 	LaptopIcon,
 	LinkIcon,
 	MonitorIcon,
 	PinIcon,
+	SearchIcon,
 	SmartphoneIcon,
 	SquareArrowOutUpRightIcon,
 	TabletIcon,
@@ -140,23 +144,79 @@ export const DimensionTabs = ({
 	onSelect: (value: DimensionTableRow, dimension: Dimension) => void;
 }) => {
 	return (
-		<Tabs.Root key={dimensions.join(":")} className={styles.tabs} defaultValue={dimensions[0]}>
-			<Tabs.List className={styles.tabsList}>
-				{Object.entries(dimensions).map(([key, value]) => (
-					<Tabs.Tab key={key} value={value}>
-						{dimensionNames[value]}
+		<ReportTabs
+			key={dimensions.join(":")}
+			items={dimensions.map((dimension) => ({
+				value: dimension,
+				label: dimensionNames[dimension],
+				heading: <div className={styles.metricHeading}>{eventMetricName(query.metric, query.eventName)}</div>,
+				content: (
+					<DimensionTable dimension={dimension} query={query} onSelect={(value) => onSelect(value, dimension)} />
+				),
+			}))}
+		/>
+	);
+};
+
+export const ReportTabs = ({
+	items,
+	label,
+}: {
+	items: { value: string; label: string; heading: React.ReactNode; content: React.ReactNode }[];
+	label?: string;
+}) => {
+	const [value, setValue] = useState(items[0]?.value);
+	const active = items.find((item) => item.value === value) ?? items[0];
+	if (!active) return null;
+	if (items.length === 1) {
+		return (
+			<>
+				<div className={styles.dimensionHeader}>
+					<div>{active.label}</div>
+					{active.heading}
+				</div>
+				{active.content}
+			</>
+		);
+	}
+
+	return (
+		<Tabs.Root className={styles.tabs} value={active.value} onValueChange={(next) => setValue(String(next))}>
+			<Tabs.List className={styles.tabsList} aria-label={label}>
+				{items.map((item) => (
+					<Tabs.Tab key={item.value} value={item.value}>
+						{item.label}
 					</Tabs.Tab>
 				))}
-				<div className={styles.metricHeading}>{eventMetricName(query.metric, query.eventName)}</div>
+				{active.heading}
 			</Tabs.List>
-			{dimensions.map((dimension) => (
-				<Tabs.Panel key={dimension} value={dimension} className={styles.tabsContent}>
-					<DimensionTable dimension={dimension} query={query} onSelect={(value) => onSelect(value, dimension)} />
+			{items.map((item) => (
+				<Tabs.Panel key={item.value} value={item.value} className={styles.tabsContent}>
+					{item.content}
 				</Tabs.Panel>
 			))}
 		</Tabs.Root>
 	);
 };
+
+export const ReportRows = ({
+	ref,
+	loading,
+	hasData,
+	failed,
+	children,
+}: {
+	ref?: React.Ref<HTMLDivElement>;
+	loading: boolean;
+	hasData: boolean;
+	failed?: boolean;
+	children: React.ReactNode;
+}) => (
+	<div ref={ref} className={styles.dimensionTable} aria-busy={loading} inert={failed}>
+		<ReportOverlay loading={loading} delayed={hasData} />
+		{children}
+	</div>
+);
 
 export const DimensionTable = (props: DimensionProps) => {
 	const report = useDimension({
@@ -174,15 +234,14 @@ export const DimensionTable = (props: DimensionProps) => {
 
 	return (
 		<>
-			<div className={styles.dimensionTable} aria-busy={isLoading} inert={failed}>
-				<ReportOverlay loading={isLoading} delayed={!!data} />
+			<ReportRows loading={isLoading} hasData={!!data} failed={failed}>
 				{pageRows?.map((d) => (
 					<DimensionRow key={JSON.stringify(d.dimensionValue)} {...props} row={d} biggest={biggest} />
 				))}
 				{!isLoading && !error && pageRows?.length === 0 && (
 					<div className={styles.dimensionEmpty}>No data available</div>
 				)}
-			</div>
+			</ReportRows>
 			<div className={styles.cardFooter} inert={failed}>
 				<DetailsModal {...props} report={report} />
 				{hasPages && !error && <ReportPagination previous={previous} next={next} />}
@@ -264,6 +323,28 @@ const screenWidthIcons = new Map([
 	["md", TabletIcon],
 	["lg", LaptopIcon],
 ]);
+
+const unknownDimensionIcons: Record<Dimension, [typeof CircleHelpIcon, number]> = {
+	browser: [EarthIcon, 24],
+	city: [EarthIcon, 18],
+	country: [EarthIcon, 18],
+	fqdn: [LinkIcon, 16],
+	mobile: [CircleHelpIcon, 24],
+	orientation: [MonitorIcon, 24],
+	path: [LinkIcon, 16],
+	platform: [AppWindowIcon, 24],
+	property: [TagIcon, 16],
+	referrer: [SearchIcon, 24],
+	screen_width: [MonitorIcon, 16],
+	url: [LinkIcon, 16],
+	url_entry: [LinkIcon, 16],
+	url_exit: [LinkIcon, 16],
+	utm_campaign: [PinIcon, 24],
+	utm_content: [PinIcon, 24],
+	utm_medium: [PinIcon, 24],
+	utm_source: [PinIcon, 24],
+	utm_term: [PinIcon, 24],
+};
 
 const dimensionLabels: Record<Dimension, (value: KnownDimensionRow, onSelect?: () => void) => React.ReactNode> = {
 	utm_campaign: renderUtmDimensionLabel,
@@ -399,44 +480,50 @@ export const DimensionRow = ({
 	biggest: number;
 	query: Pick<ProjectQuery, "filters" | "metric">;
 	onSelect?: DimensionProps["onSelect"];
-}) => (
-	<div
-		className={styles.dimensionRow}
-		title={
-			row.comparisonValue === undefined
-				? undefined
-				: `Comparison: ${formatMetricVal(row.comparisonValue, query.metric)}`
-		}
-	>
-		<DimensionValueBar
-			value={row.value}
-			comparisonValue={row.comparisonValue}
-			biggest={biggest}
-			metric={query.metric}
-			selected={isSelected(query, dimension, row.dimensionValue, propertyKey)}
+}) => {
+	const [UnknownIcon, unknownIconSize] = unknownDimensionIcons[dimension];
+	return (
+		<div
+			className={styles.dimensionRow}
+			title={
+				row.comparisonValue === undefined
+					? undefined
+					: `Comparison: ${formatMetricVal(row.comparisonValue, query.metric)}`
+			}
 		>
-			{row.dimensionValue == null ? (
-				<DimensionValueButton onSelect={onSelect && (() => onSelect(row))}>
-					{row.displayName ?? "Unknown"}
-				</DimensionValueButton>
-			) : (
-				dimensionLabels[dimension]({ ...row, dimensionValue: row.dimensionValue }, onSelect && (() => onSelect(row)))
-			)}
-			{onOpen && row.dimensionValue != null && (
-				<button
-					type="button"
-					className={styles.openButton}
-					aria-label={`Open ${row.dimensionValue}`}
-					title={`Open ${row.dimensionValue}`}
-					onClick={() => onOpen(row)}
-				>
-					<ChevronRightIcon size={20} />
-				</button>
-			)}
-		</DimensionValueBar>
-		<DimensionMetricValue value={row.value} comparisonValue={row.comparisonValue} metric={query.metric} />
-	</div>
-);
+			<DimensionValueBar
+				value={row.value}
+				comparisonValue={row.comparisonValue}
+				biggest={biggest}
+				metric={query.metric}
+				selected={isSelected(query, dimension, row.dimensionValue, propertyKey)}
+			>
+				{row.dimensionValue == null ? (
+					<>
+						<UnknownIcon size={unknownIconSize} aria-hidden="true" />
+						<DimensionValueButton onSelect={onSelect && (() => onSelect(row))}>
+							{row.displayName ?? "Unknown"}
+						</DimensionValueButton>
+					</>
+				) : (
+					dimensionLabels[dimension]({ ...row, dimensionValue: row.dimensionValue }, onSelect && (() => onSelect(row)))
+				)}
+				{onOpen && row.dimensionValue != null && (
+					<button
+						type="button"
+						className={styles.openButton}
+						aria-label={`Open ${row.dimensionValue}`}
+						title={`Open ${row.dimensionValue}`}
+						onClick={() => onOpen(row)}
+					>
+						<ChevronRightIcon size={20} />
+					</button>
+				)}
+			</DimensionValueBar>
+			<DimensionMetricValue value={row.value} comparisonValue={row.comparisonValue} metric={query.metric} />
+		</div>
+	);
+};
 
 export const DimensionValueBar = ({
 	value,
@@ -459,7 +546,7 @@ export const DimensionValueBar = ({
 	const changeIsGood = hasChange && isMetricImprovement(value - comparisonValue, metric);
 
 	return (
-		<div
+		<span
 			className={cls(styles.percentage, selected && styles.selected)}
 			data-empty={end <= 0}
 			data-change={hasChange ? (changeIsGood ? "better" : "worse") : undefined}
@@ -470,8 +557,9 @@ export const DimensionValueBar = ({
 				} as React.CSSProperties
 			}
 		>
-			{children}
-		</div>
+			<span className={styles.barFill} aria-hidden="true" />
+			<span className={styles.barContent}>{children}</span>
+		</span>
 	);
 };
 

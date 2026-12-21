@@ -1,6 +1,8 @@
 mod breakdowns;
 mod custom_events;
 mod execution;
+mod funnels;
+mod journeys;
 mod project;
 mod ranges;
 mod shared;
@@ -8,6 +10,8 @@ mod stats;
 mod timeseries;
 
 pub(crate) use execution::ReportError;
+pub(crate) use funnels::{FunnelReport, FunnelReportRequest, FunnelsResponse, funnel_report, list_funnels};
+pub(crate) use journeys::{JourneyReport, JourneyRequest, journey_report};
 pub(crate) use project::{
     BreakdownRequest, BreakdownResponse, CurrentVisitors, CustomEventsRequest, CustomEventsResponse, StatsRequest,
     StatsResponse, TimeseriesRequest, TimeseriesResponse, breakdown, current_visitors, custom_events, stats,

@@ -344,6 +344,22 @@ async fn test_dashboard() -> Result<()> {
     let graph_path = format!("{api_prefix}/timeseries");
     let dimension_path = format!("{api_prefix}/breakdowns");
 
+    let funnels = client.get("/api/internal/projects/public-project/funnels").await;
+    funnels.assert_status_success();
+    let funnels = funnels.json::<serde_json::Value>();
+    let funnels = funnels["funnels"].as_array().unwrap();
+    assert_eq!(funnels.len(), 2);
+    for funnel in funnels {
+        let report =
+            client.post(&format!("{api_prefix}/funnels/{}", funnel["id"]), json!({"range":"last_30_days"})).await;
+        report.assert_status_success();
+        let report = report.json::<serde_json::Value>();
+        let counts = report["counts"].as_array().unwrap();
+        let started = counts.first().and_then(serde_json::Value::as_u64).unwrap();
+        let completed = counts.last().and_then(serde_json::Value::as_u64).unwrap();
+        assert!(completed > 0 && completed < started);
+    }
+
     let start_date = (Timestamp::now() - SignedDuration::from_hours(8760)).to_string();
     let end_date = Timestamp::now().to_string();
     let ranges = json!([{ "start": start_date, "end": end_date }]);

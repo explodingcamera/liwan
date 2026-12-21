@@ -23,6 +23,12 @@ pub(super) fn range_events_sql(ranges: &[DateRange], params: &mut ParamVec<'_>) 
 
 pub(super) const SESSION_DURATION_SQL: &str = "interval '30 minutes'";
 
+/// Maximum elapsed time from the first event in a funnel or journey.
+pub(super) const FLOW_WINDOW_SQL: &str = "interval '1 hour'";
+
+/// Minimum nonzero cohort size for user flow results.
+pub(super) const MIN_FLOW_VISITOR_GROUPS: u64 = 5;
+
 pub(super) fn measured_duration_sql(alias: &str) -> String {
     format!(
         "extract(epoch from case

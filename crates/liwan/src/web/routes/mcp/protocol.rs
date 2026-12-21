@@ -314,7 +314,7 @@ impl Protocol {
         let capabilities = Capabilities { tools: Map::new() };
         let instructions = format!(
             "Liwan provides read-only reports for ranges up to {max_range_days} days. Start with list_projects. A project can cover several websites, so check an fqdn breakdown before filtering to one site. Projects can share tracking sources (entities), so summing their totals can double-count events.\n\n\
-             Use get_custom_events to find event names and a property breakdown to inspect their properties. Use get_stats for whole-range visitor counts because groups can appear in multiple rows or time buckets. Unknown referrers don't establish direct traffic. Pageviews alone don't establish conversions or journeys.\n\n\
+             Use get_custom_events to find event names and a property breakdown to inspect their properties. Use list_funnels and get_funnel for conversion through saved steps, and get_journey for common paths from a page. Use get_stats for whole-range visitor counts because groups can appear in multiple rows or time buckets. Unknown referrers don't establish direct traffic. Aggregate pageview counts alone don't establish conversions or journeys.\n\n\
              Data collection: https://liwan.dev/collected-data/. Metrics and dimensions: https://liwan.dev/reference/metrics/.",
         );
         match self {

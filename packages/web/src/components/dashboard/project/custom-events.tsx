@@ -3,13 +3,15 @@ import cardStyles from "./dimensions/dimensions.module.css";
 import { useDeferredValue, useState } from "react";
 import { XIcon, ZapIcon, ZoomInIcon } from "lucide-react";
 
+import { useFunnels } from "@/api/funnels";
 import { Dialog } from "@/components/ui/dialog";
 import { useCustomEvents } from "@/hooks/api";
 import { cls, fuzzyFilter } from "@/utils";
 import type { ProjectQuery } from ".";
-import { DimensionValueBar, DimensionValueButton } from "./dimensions";
+import { DimensionValueBar, DimensionValueButton, ReportRows, ReportTabs } from "./dimensions";
 import { DimensionMetricValue } from "./dimensions/metric-value";
 import { ReportPagination, useReportPagination } from "./dimensions/pagination";
+import { FunnelsPanel } from "./funnels";
 import { formatMetricVal } from "./metric-format";
 import { ReportOverlay } from "./report-overlay";
 
@@ -24,18 +26,54 @@ type EventRow = {
 const uniquesTitle =
 	"Distinct visitor groups, not individual people. Groups rotate daily; events without visitor metadata count separately.";
 
-const EventsHeader = ({ children }: { children?: React.ReactNode }) => (
-	<div className={cardStyles.dimensionHeader}>
-		<div>Events</div>
-		<div className={cls(cardStyles.metricColumn, cardStyles.metricHeading)}>Completions</div>
-		<div className={cls(cardStyles.metricColumn, cardStyles.metricHeading)} title={uniquesTitle}>
+const EventMetricHeadings = () => (
+	<div className={cardStyles.eventMetricHeadings}>
+		<div className={cls(cardStyles.metricHeading, cardStyles.completionsColumn)}>Completions</div>
+		<div className={cls(cardStyles.metricHeading, cardStyles.uniquesColumn)} title={uniquesTitle}>
 			Uniques
 		</div>
-		{children}
 	</div>
 );
 
-export const CustomEventsCard = ({
+export const EventsCard = ({
+	query,
+	onSelectEvent,
+	allTime,
+}: {
+	query: ProjectQuery;
+	onSelectEvent: (name: string) => void;
+	allTime: boolean;
+}) => {
+	const { data: funnels } = useFunnels(query.project.id);
+	const showEvents = !query.project.customEventsHidden;
+	const showFunnels = !!funnels?.length;
+	if (!showEvents && !showFunnels) return null;
+
+	const items = [];
+	if (showEvents) {
+		items.push({
+			value: "events",
+			label: "Events",
+			heading: <EventMetricHeadings />,
+			content: <CustomEventsPanel query={query} onSelectEvent={onSelectEvent} />,
+		});
+	}
+	if (showFunnels) {
+		items.push({
+			value: "funnels",
+			label: "Funnels",
+			heading: <div className={cardStyles.metricHeading}>Conversion</div>,
+			content: <FunnelsPanel query={query} allTime={allTime} funnels={funnels} />,
+		});
+	}
+	return (
+		<article className={cardStyles.card}>
+			<ReportTabs items={items} label="Events and funnels" />
+		</article>
+	);
+};
+
+const CustomEventsPanel = ({
 	query,
 	onSelectEvent,
 }: {
@@ -60,8 +98,6 @@ export const CustomEventsCard = ({
 	);
 	const searchResults = deferredSearch ? fuzzyFilter(deferredSearch, rows, ["name"]) : rows;
 	const { pageRows, hasPages, previous, next } = useReportPagination(rows, query);
-
-	if (query.project.customEventsHidden) return null;
 
 	const failed = !isLoading && !unsupportedFilter && !!events.error;
 	const errorMessage = failed ? "Could not load this breakdown." : undefined;
@@ -94,13 +130,13 @@ export const CustomEventsCard = ({
 				</DimensionValueButton>
 			</DimensionValueBar>
 			<DimensionMetricValue
-				className={cardStyles.metricColumn}
+				className={cardStyles.completionsColumn}
 				value={row.completions}
 				comparisonValue={row.comparisonCompletions}
 				metric="views"
 			/>
 			<DimensionMetricValue
-				className={cardStyles.metricColumn}
+				className={cardStyles.uniquesColumn}
 				value={row.uniques}
 				comparisonValue={row.comparisonUniques}
 				metric="unique_visitors"
@@ -109,10 +145,8 @@ export const CustomEventsCard = ({
 	);
 
 	return (
-		<article className={cardStyles.card}>
-			<EventsHeader />
-			<div className={cardStyles.dimensionTable} aria-busy={isLoading} inert={failed}>
-				<ReportOverlay loading={isLoading} delayed={!!events.data} />
+		<>
+			<ReportRows loading={isLoading} hasData={!!events.data} failed={failed}>
 				{empty ? (
 					<div className={cardStyles.dimensionEmpty}>
 						<div>{empty}</div>
@@ -120,7 +154,7 @@ export const CustomEventsCard = ({
 				) : (
 					pageRows?.map(renderRow)
 				)}
-			</div>
+			</ReportRows>
 			<div className={cardStyles.cardFooter} inert={failed}>
 				<Dialog
 					title="Events"
@@ -136,11 +170,13 @@ export const CustomEventsCard = ({
 					}
 				>
 					<div className={cardStyles.dimensionTable} style={{ "--count": searchResults.length } as React.CSSProperties}>
-						<EventsHeader>
+						<div className={cardStyles.dimensionHeader}>
+							<div>Events</div>
+							<EventMetricHeadings />
 							<Dialog.Close className={cardStyles.detailsClose} aria-label="Close dialog">
 								<XIcon size={20} />
 							</Dialog.Close>
-						</EventsHeader>
+						</div>
 						<input
 							type="search"
 							placeholder="Search"
@@ -158,6 +194,6 @@ export const CustomEventsCard = ({
 				{hasPages && !empty && !failed && <ReportPagination previous={previous} next={next} />}
 			</div>
 			<ReportOverlay className={cardStyles.reportError} error={errorMessage} />
-		</article>
+		</>
 	);
 };

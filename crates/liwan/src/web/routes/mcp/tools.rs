@@ -22,6 +22,9 @@ enum Tool {
     GetTimeseries,
     GetBreakdown,
     GetCustomEvents,
+    ListFunnels,
+    GetFunnel,
+    GetJourney,
 }
 
 #[derive(Deserialize)]
@@ -82,6 +85,17 @@ impl<T: DeserializeOwned> ProjectReport<T> {
 
 #[derive(JsonSchema)]
 struct ListProjects {}
+
+#[derive(Deserialize, JsonSchema)]
+struct ListFunnels {}
+
+#[derive(Deserialize, JsonSchema)]
+struct GetFunnelRequest {
+    /// Saved funnel ID. Find it with `list_funnels`.
+    funnel_id: i64,
+    #[serde(flatten)]
+    report: reports::FunnelReportRequest,
+}
 
 #[derive(Serialize, JsonSchema)]
 struct ProjectList {
@@ -151,7 +165,7 @@ impl ToolDefinition {
 }
 
 /// Available read-only analytics tools.
-pub(super) static TOOL_CATALOG: LazyLock<[ToolDefinition; 5]> = LazyLock::new(|| {
+pub(super) static TOOL_CATALOG: LazyLock<[ToolDefinition; 8]> = LazyLock::new(|| {
     [
         ToolDefinition::new::<ListProjects, ProjectList>(
             Tool::ListProjects,
@@ -177,6 +191,21 @@ pub(super) static TOOL_CATALOG: LazyLock<[ToolDefinition; 5]> = LazyLock::new(||
             Tool::GetCustomEvents,
             "List custom events",
             "Discover custom event names and counts for a project over date ranges or presets. Excludes pageviews. Pass a returned name as event in other reports, including property breakdowns.",
+        ),
+        ToolDefinition::new::<ProjectReport<ListFunnels>, reports::FunnelsResponse>(
+            Tool::ListFunnels,
+            "List saved funnels",
+            "Find saved funnel IDs, names, and ordered steps for a project.",
+        ),
+        ToolDefinition::new::<ProjectReport<GetFunnelRequest>, reports::FunnelReport>(
+            Tool::GetFunnel,
+            "Get funnel conversion",
+            "Count visitor groups that reached each saved step in order within one hour of a qualifying start, in the same range and entity. A later attempt can count. Filters apply to the first step. Null means insufficient data to disclose a count. Calculate overall conversion only when both the first and final counts are available.",
+        ),
+        ToolDefinition::new::<ProjectReport<reports::JourneyRequest>, reports::JourneyReport>(
+            Tool::GetJourney,
+            "Get page journeys",
+            "Find common paths after the first matching pageview in each session. Returns up to three subsequent pageviews within one hour, the selected range, and the same session (a gap over 30 minutes ends it). Only paths followed by at least five visitor groups count toward the results or total. Filters apply to the starting pageview. An empty path means no subsequent pageview qualified.",
         ),
     ]
 });
@@ -217,6 +246,21 @@ async fn call(app: &RouterState, request: ToolCall, grant: Access, user: User) -
         Tool::GetCustomEvents => {
             let req = ProjectReport::parse(args)?;
             serde_json::to_value(reports::custom_events(app, req.project_id, access, req.report).await?)
+        }
+        Tool::ListFunnels => {
+            let req = ProjectReport::<ListFunnels>::parse(args)?;
+            serde_json::to_value(reports::list_funnels(app, req.project_id, access).await?)
+        }
+        Tool::GetFunnel => {
+            let req = ProjectReport::<GetFunnelRequest>::parse(args)?;
+            let report = reports::funnel_report(app, req.project_id, req.report.funnel_id, access, req.report.report)
+                .await?
+                .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "Funnel not found"))?;
+            serde_json::to_value(report)
+        }
+        Tool::GetJourney => {
+            let req = ProjectReport::parse(args)?;
+            serde_json::to_value(reports::journey_report(app, req.project_id, access, req.report).await?)
         }
     };
     result.http_status(StatusCode::INTERNAL_SERVER_ERROR)

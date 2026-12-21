@@ -110,6 +110,102 @@ async fn tools_follow_current_account_access() -> Result<()> {
                 ('entity-1', 'visitor', 'download', '2026-01-01T16:00:00Z', '/excluded', null, null)",
         [],
     )?;
+    let funnel_path = "/api/internal/projects/private-project/funnels";
+    let admin = vec![("cookie".into(), login(&client, "admin", "admin").await)];
+    let funnel = json!({"name":"Signup","steps":[
+        {"type":"pageview","value":"/included"},
+        {"type":"pageview","value":"/included"},
+        {"type":"event","value":"signup"},
+        {"type":"event","value":"download"},
+        {"type":"event","value":"signup"}
+    ]});
+    client.post_with_headers(funnel_path, funnel.clone(), admin.clone()).await.assert_status(StatusCode::CREATED);
+    let list_args = json!({"project_id": "private-project"});
+    let saved = tool(&client, "/mcp", token, "list_funnels", list_args.clone()).await.json::<Value>();
+    let saved = &saved["result"]["structuredContent"]["funnels"][0];
+    assert_eq!(saved["name"], funnel["name"]);
+    assert_eq!(saved["steps"], funnel["steps"]);
+    let funnel_id = saved["id"].as_i64().unwrap();
+    let other_project = "/api/internal/projects/public-project";
+    let other_funnel = format!("{other_project}/funnels/{funnel_id}");
+    client.put_with_headers(&other_funnel, funnel.clone(), admin.clone()).await.assert_status(StatusCode::NOT_FOUND);
+    client.delete_with_headers(&other_funnel, admin.clone()).await.assert_status(StatusCode::NOT_FOUND);
+    client
+        .post(&format!("{other_project}/reports/funnels/{funnel_id}"), json!({"range":"today"}))
+        .await
+        .assert_status(StatusCode::NOT_FOUND);
+    let viewer = vec![("cookie".into(), login(&client, "user", "user").await)];
+    client
+        .post_with_headers(&format!("{other_project}/funnels"), funnel.clone(), viewer)
+        .await
+        .assert_status(StatusCode::FORBIDDEN);
+    let funnel_args = json!({
+        "project_id":"private-project","funnel_id":funnel_id,
+        "range":{"start":"2026-01-01","end":"2026-01-02"},
+        "filters":[{"dimension":"path","filterType":"equal","value":"/included"}]
+    });
+    let expected = client
+        .post(&format!("/api/internal/projects/private-project/reports/funnels/{funnel_id}"), funnel_args.clone())
+        .await;
+    expected.assert_status_success();
+    let result = tool(&client, "/mcp", token, "get_funnel", funnel_args.clone()).await.json::<Value>();
+    let data = &result["result"]["structuredContent"];
+    assert_eq!(data["counts"], json!([null, null, null, null, null]));
+    assert_eq!(*data, expected.json::<Value>());
+    app.events_conn()?.execute(
+        "insert into events (entity_id, visitor_group_id, event, created_at, path)
+         select 'entity-1', i::varchar, event, created_at::timestamp, path
+         from (values
+           ('pageview', '2026-01-02T10:00:00Z', '/included', 0, 12),
+           ('pageview', '2026-01-02T11:01:00Z', '/included', 7, 12),
+           ('pageview', '2026-01-02T12:00:00Z', '/included', 0, 7),
+           ('pageview', '2026-01-02T12:59:00Z', '/included', 0, 7),
+           ('signup', '2026-01-02T13:00:00Z', '/other', 0, 6),
+           ('download', '2026-01-02T13:01:00Z', '/other', 0, 6)
+         ) steps(event, created_at, path, first_group, end_group) cross join range(12) visitors(i)
+         where i >= first_group and i < end_group",
+        [],
+    )?;
+    let mut partial = funnel_args.clone();
+    partial["range"] = json!({"start":"2026-01-02","end":"2026-01-03"});
+    let result = tool(&client, "/mcp", token, "get_funnel", partial).await.json::<Value>();
+    assert_eq!(result["result"]["structuredContent"]["counts"], json!([12, 7, null, null, null]));
+
+    app.events_conn()?.execute(
+        "insert into events (entity_id, visitor_group_id, event, created_at, fqdn, path)
+         select 'entity-1', cohort || group_idx::varchar, 'pageview', created_at::timestamp, 'example.com', path
+         from (values
+            ('a', '2026-01-03T12:00:00Z', '/start'),
+            ('a', '2026-01-03T12:05:00Z', '/next'),
+            ('a', '2026-01-03T12:35:00Z', '/start'),
+            ('a', '2026-01-03T13:05:00Z', '/finish'),
+            ('a', '2026-01-03T13:40:00Z', '/later'),
+            ('b', '2026-01-03T12:00:00Z', '/start'),
+            ('b', '2026-01-03T12:31:00Z', '/next'),
+            ('c', '2026-01-03T23:59:00Z', '/start'),
+            ('c', '2026-01-04T00:01:00Z', '/next')
+         ) events(cohort, created_at, path) cross join range(5) groups(group_idx)
+         union all
+         select 'entity-1', 'repeat-visitor', 'pageview',
+             timestamp '2026-01-03T12:00:00Z' + hour_idx * interval '1 hour' + minutes * interval '1 minute',
+             'example.com', path
+         from range(6) hours(hour_idx) cross join (values (0, '/start'), (1, '/rare')) event(minutes, path)",
+        [],
+    )?;
+    let journey_args = json!({
+        "project_id":"private-project","startPath":"/start",
+        "range":{"start":"2026-01-03","end":"2026-01-04"},
+        "filters":[{"dimension":"path","filterType":"equal","value":"/start"}]
+    });
+    let result = tool(&client, "/mcp", token, "get_journey", journey_args.clone()).await.json::<Value>();
+    let data = &result["result"]["structuredContent"];
+    assert_eq!(
+        *data,
+        json!({"totalSessions":15,"truncated":false,"paths":[
+            {"pages":[],"sessions":10},
+            {"pages":["example.com/next","example.com/start"],"sessions":5}
+        ]})
+    );
     let args = json!({"project_id":"private-project","ranges":[{"start":"2026-01-01","end":"2026-01-02"}],
         "filters":[{"dimension":"path","filterType":"equal","value":"/included"}],"interval":"hour","metric":"views","dimension":"path"});
     for (name, path) in [
@@ -228,6 +324,19 @@ async fn tools_follow_current_account_access() -> Result<()> {
     response.assert_status(StatusCode::BAD_REQUEST);
     assert_eq!(response.json::<Value>()["error"], "report_range_too_long");
     app.projects.patch(&project.id, None, Some(ProjectVisibility::Private), None, None)?;
+    for (name, args) in [("list_funnels", list_args), ("get_funnel", funnel_args), ("get_journey", journey_args)] {
+        let denied = tool(&client, "/mcp", token, name, args).await.json::<Value>();
+        assert_eq!(denied["result"]["isError"], true);
+    }
+    let mut renamed = funnel;
+    renamed["name"] = json!("Account signup");
+    let editor_path = format!("{funnel_path}/{funnel_id}");
+    client.put_with_headers(&editor_path, renamed, admin.clone()).await.assert_status(StatusCode::NO_CONTENT);
+    let saved = client.get_with_headers(funnel_path, admin.clone()).await.json::<Value>();
+    assert_eq!(saved["funnels"][0]["name"], "Account signup");
+    client.delete_with_headers(&editor_path, admin.clone()).await.assert_status(StatusCode::NO_CONTENT);
+    let saved = client.get_with_headers(funnel_path, admin).await.json::<Value>();
+    assert_eq!(saved["funnels"], json!([]));
     let denied =
         tool(&client, "/mcp", token, "get_custom_events", json!({"project_id": project.id, "ranges": ["today"]}))
             .await
@@ -434,6 +543,9 @@ async fn stateless_discovery_under_base_path() -> Result<()> {
         ("get_timeseries", "reports"),
         ("get_breakdown", "reports"),
         ("get_custom_events", "reports"),
+        ("list_funnels", "funnels"),
+        ("get_funnel", "counts"),
+        ("get_journey", "paths"),
     ] {
         let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
         assert_eq!(tool["outputSchema"]["type"], "object");
@@ -477,7 +589,7 @@ async fn modern_mcp_uses_per_request_metadata() -> Result<()> {
         .post_with_headers("/mcp", request("tools/list", version), headers("tools/list", version))
         .await
         .json::<Value>();
-    assert_eq!(response["result"]["tools"].as_array().unwrap().len(), 5);
+    assert_eq!(response["result"]["tools"].as_array().unwrap().len(), 8);
     assert_eq!(response["result"]["ttlMs"], 300_000);
     assert_eq!(response["result"]["cacheScope"], "public");
 

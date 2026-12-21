@@ -25,7 +25,11 @@
 		"d3-transition": "^3.0.2",
 		"d3-zoom": "^3.0.1",
 		"date-fns": "^4.4.0",
+<<<<<<< Updated upstream
 		"lucide-react": "1.94.0",
+=======
+		"lucide-react": "1.92.0",
+>>>>>>> Stashed changes
 		"react": "19.3.1",
 		"react-dom": "19.3.1",
 		"topojson-client": "^3.1.0"
@@ -45,12 +49,21 @@
 		"@types/react-dom": "^19.3.0",
 		"@types/topojson-client": "^3.1.5",
 		"@types/topojson-specification": "^1.0.5",
+<<<<<<< Updated upstream
 		"astro": "7.5.3",
 		"cookie": "^2.0.2",
 		"fets": "^0.8.15",
 		"oxc-transform-react": "^0.164.0",
 		"rollup-plugin-license": "^3.8.0",
 		"typescript": "^7.1.2"
+=======
+		"astro": "7.5.2",
+		"cookie": "^2.0.2",
+		"fets": "^0.8.14",
+		"oxc-transform-react": "^0.163.0",
+		"rollup-plugin-license": "^3.7.2",
+		"typescript": "^7.0.2"
+>>>>>>> Stashed changes
 	},
 	"packageManager": "bun@1.4.2",
 	"trustedDependencies": [

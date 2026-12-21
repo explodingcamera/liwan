@@ -61,7 +61,7 @@
   margin: 0;
   padding: 1.25rem;
   border: 1px solid light-dark(var(--field-border-hover), transparent);
-  background: var(--surface-raised);
+  background: var(--dialog-background, var(--surface-raised));
   color: var(--text);
   border-radius: 0.8rem;
   box-shadow: 0 1.25rem 4rem light-dark(transparent, rgb(0 0 0 / 35%));

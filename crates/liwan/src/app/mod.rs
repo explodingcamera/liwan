@@ -170,9 +170,58 @@ impl Liwan {
                 &models::Entity { id: entity_id.to_string(), display_name: display_name.to_string() },
                 &project_ids,
             )?;
-            let events = crate::utils::seed::random_events((start, end), entity_id, fqdn, count_per_entity);
             let now = std::time::Instant::now();
-            self.events.append(events)?;
+            let mut funnel_events = Vec::new();
+            if count_per_entity > 0 {
+                for (name, steps) in [
+                    (
+                        "Pricing to signup",
+                        [("/pricing", "pageview", 60), ("/signup", "pageview", 36), ("/signup", "signup", 20)],
+                    ),
+                    (
+                        "Checkout",
+                        [
+                            ("/cart", "pageview", 50),
+                            ("/checkout", "checkout_started", 30),
+                            ("/checkout", "purchase", 12),
+                        ],
+                    ),
+                ] {
+                    use core::{FunnelDefinition, FunnelStep};
+                    let definition = FunnelDefinition {
+                        name: name.into(),
+                        steps: steps
+                            .iter()
+                            .map(|&(path, event, _)| {
+                                if event == "pageview" {
+                                    FunnelStep::Pageview(path.into())
+                                } else {
+                                    FunnelStep::Event(event.into())
+                                }
+                            })
+                            .collect(),
+                    };
+                    for project_id in &project_ids {
+                        self.projects.create_funnel(project_id, &definition)?;
+                    }
+                    funnel_events.extend((0..steps[0].2).flat_map(|visitor| {
+                        steps.into_iter().enumerate().filter_map(move |(step, (path, event, reached))| {
+                            (visitor < reached).then(|| models::Event {
+                                entity_id: entity_id.into(),
+                                visitor_group_id: format!("seed-{name}-{visitor}"),
+                                event: event.into(),
+                                created_at: end - SignedDuration::from_secs(3600 - 20 * visitor - 60 * step as i64),
+                                fqdn: Some(fqdn.into()),
+                                path: Some(path.into()),
+                                track_sessions: true,
+                                ..Default::default()
+                            })
+                        })
+                    }));
+                }
+            }
+            let events = crate::utils::seed::random_events((start, end), entity_id, fqdn, count_per_entity);
+            self.events.append(events.chain(funnel_events))?;
             tracing::info!("Seeded entity {} in {:?}", entity_id, now.elapsed());
         }
 

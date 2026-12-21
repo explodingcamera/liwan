@@ -2,6 +2,7 @@ mod api_keys;
 mod auth;
 mod authentication;
 mod entities;
+mod funnels;
 mod me;
 pub(crate) mod oauth;
 mod projects;
@@ -24,6 +25,7 @@ pub(in crate::web) fn router(app: RouterState) -> ApiRouter<RouterState> {
         .merge(authentication::router())
         .merge(me::router())
         .merge(entities::router())
+        .merge(funnels::router())
         .merge(projects::router())
         .merge(settings::router())
         .merge(teams::router())

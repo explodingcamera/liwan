@@ -38,6 +38,12 @@
     user-select: none;
     opacity: 0.9;
     font-weight: 500;
+
+    &:focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: 2px;
+      border-radius: var(--radius-control);
+    }
   }
 
   .tabsList button[aria-selected="true"] {
@@ -64,31 +70,13 @@
   --bar-opacity: 12%;
   --change-fill: transparent;
   flex: 1;
-  position: relative;
   z-index: 1;
-  padding-left: 0.4rem;
-  padding-bottom: 0.5rem;
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-width: 0;
 
-  &::after {
-    content: "";
-    position: absolute;
-    left: 0;
-    width: min(100%, calc(var(--percentage) + var(--bar-radius) + var(--bar-radius)));
-    height: 100%;
-    background-color: color-mix(in srgb, var(--report-bar-color) var(--bar-opacity), transparent);
-    background-image: linear-gradient(to right, transparent var(--overlap), var(--change-fill) var(--overlap));
-    z-index: -1;
-    transition:
-      width 0.3s ease-in-out,
-      background-color 0.1s ease-in-out;
-    border-radius: var(--bar-radius);
-  }
-
-  &[data-empty="true"]::after {
+  &[data-empty="true"] .barFill {
     width: 0;
   }
 
@@ -96,7 +84,7 @@
     --bar-opacity: 18%;
   }
 
-  &.selected::after {
+  &.selected .barFill {
     outline: 1px solid var(--report-bar-color);
     outline-offset: -1px;
   }
@@ -108,6 +96,29 @@
   &[data-change="worse"] {
     --change-fill: color-mix(in srgb, var(--danger) 12%, transparent);
   }
+}
+
+.barFill,
+.barContent {
+  grid-area: 1 / 1;
+}
+
+.barFill {
+  width: min(100%, calc(var(--percentage) + 2 * var(--bar-radius)));
+  margin-block: -0.25rem 0.25rem;
+  background-color: color-mix(in srgb, var(--report-bar-color) var(--bar-opacity), transparent);
+  background-image: linear-gradient(to right, transparent var(--overlap), var(--change-fill) var(--overlap));
+  transition:
+    width 0.3s ease-in-out,
+    background-color 0.1s ease-in-out;
+  border-radius: var(--bar-radius);
+}
+
+.barContent {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0 0 0.5rem 0.4rem;
 }
 
 .dimensionHeader {
@@ -157,7 +168,7 @@
   display: flex;
   flex-direction: column;
   /* whole pixels keep the gaps between bars identical */
-  --row-height: round(2.1rem, 1px);
+  --row-height: var(--report-row-height);
   --row-gap: round(0.2rem, 1px);
   min-height: calc(var(--count, 6) * (var(--row-height) + var(--row-gap)));
   position: relative;
@@ -251,13 +262,61 @@
   font-variant-caps: all-small-caps;
 }
 
+.eventMetricHeadings {
+  display: flex;
+  flex: none;
+  gap: 1rem;
+  align-items: baseline;
+}
+
+.completionsColumn,
+.uniquesColumn {
+  flex: none;
+  text-align: end;
+}
+
+.completionsColumn {
+  width: 8ch;
+}
+
+.uniquesColumn {
+  width: 5ch;
+}
+
 .dimensionRow {
+  position: relative;
   height: var(--row-height);
   display: flex;
   justify-content: space-between;
   gap: 1rem;
   margin-bottom: var(--row-gap);
   transition: opacity 0.1s ease;
+}
+
+button.dimensionRow:is(:hover, :focus-visible) .percentage,
+.dimensionRow:has(.dimensionItemSelect:is(:hover, :focus-visible)) .percentage {
+  --bar-opacity: 18%;
+}
+
+button.dimensionRow {
+  align-items: stretch;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+
+  &,
+  &:hover:not(:disabled) {
+    background: transparent;
+    color: var(--text);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--focus);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -269,6 +328,16 @@
 .external {
   display: flex;
   align-items: center;
+}
+
+.dimensionRow :is(.external, .openButton) {
+  /* Keep secondary actions above the selection button's hit area. */
+  position: relative;
+  z-index: 1;
+}
+
+.barContent > svg {
+  flex: none;
 }
 
 .openButton {
@@ -309,7 +378,6 @@
 .dimensionItemSelect,
 .dimensionItemLabel {
   all: unset;
-  position: relative;
   color: var(--text-strong);
   padding: 0.5rem 0;
   min-width: 0;
@@ -318,15 +386,27 @@
   white-space: nowrap;
 }
 
+.dimensionItemSelect:is(:hover, :focus-visible),
+button.dimensionRow:is(:hover, :focus-visible) .dimensionItemLabel {
+  text-decoration: underline;
+  text-decoration-color: var(--text-strong);
+  text-decoration-style: dotted;
+  text-decoration-thickness: 0.1rem;
+}
+
 .dimensionItemSelect {
-  &:hover {
-    text-decoration: underline;
-    text-decoration-color: var(--text-strong);
-    text-decoration-style: dotted;
-    text-decoration-thickness: 0.1rem;
+  cursor: pointer;
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
   }
 
-  cursor: pointer;
+  &:focus-visible::after {
+    outline: 2px solid var(--focus);
+    border-radius: var(--radius-control);
+  }
 }
 
 .dimensionEmpty {
@@ -358,6 +438,7 @@
 }
 
 .detailsModal.detailsModal {
+  --dialog-background: var(--surface);
   width: min(35rem, 100%);
   max-width: 35rem;
 }
@@ -387,7 +468,7 @@
   gap: 0.5rem;
   margin-bottom: 0.5rem;
 }
-.detailsModal .dimensionHeader > :first-child {
+.detailsModal .dimensionTable .dimensionHeader > :first-child {
   padding-left: 0.5rem;
 }
 .detailsClose {

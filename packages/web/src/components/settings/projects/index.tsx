@@ -26,10 +26,11 @@ import {
 	SettingsTabs,
 } from "../form";
 import { Tags } from "../tags";
+import { ProjectFunnels } from "./funnels";
 
 export { CreateProject } from "./dialogs";
 
-type ProjectTab = "general" | "display";
+type ProjectTab = "general" | "display" | "funnels";
 type DisplayKey = "metricDisplayOverrides" | "dimensionDisplayOverrides";
 
 const visibilityLabels: Record<ProjectVisibility, string> = {
@@ -59,6 +60,7 @@ const displayDimensionGroups = [
 const projectTabs = [
 	{ value: "general", label: "General" },
 	{ value: "display", label: "Display" },
+	{ value: "funnels", label: "Funnels" },
 ] as const satisfies readonly { value: ProjectTab; label: string }[];
 
 export const ProjectsTable = () => {
@@ -318,6 +320,9 @@ const ProjectSettingsContent = ({ projectId }: { projectId: string }) => {
 							</div>
 						</>
 					)}
+				</SettingsPanel>
+				<SettingsPanel value="funnels">
+					<ProjectFunnels projectId={project.id} />
 				</SettingsPanel>
 			</SettingsTabs>
 		</SettingsForm>

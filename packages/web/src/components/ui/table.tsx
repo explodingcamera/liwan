@@ -1,6 +1,6 @@
 import styles from "./table.module.css";
 
-import type { ReactElement } from "react";
+import type { Key, ReactElement } from "react";
 
 import { LoadingSpinner } from "./loading";
 
@@ -12,7 +12,7 @@ export type Column<T> = {
 	nowrap?: boolean;
 };
 
-export const Table = <T extends { id: string }>({
+export const Table = <T extends { id: Key }>({
 	rows,
 	columns,
 	isLoading,
