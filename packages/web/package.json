@@ -14,11 +14,10 @@
 		"@explodingcamera/css": "^0.0.4",
 		"@floating-ui/react": "^0.27.20",
 		"@fortawesome/free-brands-svg-icons": "^7.3.1",
-		"@tanstack/react-query": "^5.108.10",
+		"@tanstack/react-query": "^5.109.0",
 		"country-flag-icons": "^1.6.20",
 		"d3-array": "^3.2.5",
 		"d3-ease": "^3.0.2",
-		"d3-geo": "^3.1.2",
 		"d3-scale": "^4.0.3",
 		"d3-selection": "^3.0.1",
 		"d3-shape": "^3.2.1",
@@ -27,15 +26,13 @@
 		"date-fns": "^4.4.0",
 		"lucide-react": "1.96.0",
 		"react": "19.3.1",
-		"react-dom": "19.3.1",
-		"topojson-client": "^3.1.0"
+		"react-dom": "19.3.1"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.12",
 		"@types/bun": "^1.5.0",
 		"@types/d3-array": "^3.2.2",
 		"@types/d3-ease": "^3.0.2",
-		"@types/d3-geo": "^3.1.1",
 		"@types/d3-scale": "^4.0.9",
 		"@types/d3-selection": "^3.0.14",
 		"@types/d3-shape": "^3.2.0",
@@ -43,7 +40,6 @@
 		"@types/d3-zoom": "^3.0.9",
 		"@types/react": "^19.3.4",
 		"@types/react-dom": "^19.3.0",
-		"@types/topojson-client": "^3.1.5",
 		"@types/topojson-specification": "^1.0.5",
 		"astro": "7.5.3",
 		"cookie": "^2.0.2",
@@ -53,8 +49,5 @@
 		"typescript": "^7.1.2"
 	},
 	"packageManager": "bun@1.4.2",
-	"trustedDependencies": [
-		"@biomejs/biome",
-		"esbuild"
-	]
+	"trustedDependencies": ["@biomejs/biome"]
 }

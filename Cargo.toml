@@ -6,7 +6,7 @@ default-members = ["crates/liwan"]
 [workspace.package]
 version = "1.9.0"
 edition = "2024"
-rust-version = "1.100"
+rust-version = "1.101"
 homepage = "https://liwan.dev"
 repository = "https://github.com/explodingcamera/liwan"
 license = "Apache-2.0"
@@ -24,6 +24,7 @@ opt-level = 1
 opt-level = 3
 debug = false
 strip = true
+trim-paths = "object"
 lto = "fat"
 codegen-units = 1
 
@@ -31,3 +32,4 @@ codegen-units = 1
 inherits = "release"
 debug = true
 strip = false
+trim-paths = "none"

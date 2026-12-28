@@ -83,13 +83,8 @@ pub(in crate::web) async fn serve(
     orig_uri: extract::OriginalUri,
     req: Request,
 ) -> Result<impl IntoResponse, StatusCode> {
-    let mut path = orig_uri
-        .path()
-        .strip_prefix(state.config.base_path())
-        .unwrap_or(orig_uri.path())
-        .trim_start_matches('/')
-        .trim_end_matches('/')
-        .to_string();
+    let mut path =
+        orig_uri.path().trim_prefix(state.config.base_path()).trim_start_matches('/').trim_end_matches('/').to_string();
     if path.is_empty() {
         path = "index.html".to_string();
     }
